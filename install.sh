@@ -1,72 +1,958 @@
 #!/bin/sh
-# Bloom для роутеров OpenWrt — установка и обновление. https://github.com/Loretiks/bloom-router
-#   sh install.sh                      — скачать последнюю сборку для этого роутера и поставить
-#   sh install.sh /tmp/bloom-….tar.gz  — поставить из скачанного файла
-# Настройки (/etc/bloom) при обновлении сохраняются.
-set -e
+# Bloom для роутеров — установка, обновление и удаление. https://github.com/Loretiks/bloom-router
+# OpenWrt 22.03+ (пакет apk/ipk или архив) и Entware на роутерах со своей прошивкой — Keenetic (всё в /opt).
+#   sh install.sh              поставить или обновить: процессор, формат пакета и зеркало выбираются сами
+#   sh install.sh --help       все флаги
+# Настройки (/etc/bloom, на Entware — /opt/etc/bloom) при обновлении сохраняются. Журнал — /tmp/bloom-install.log.
 
-# Каталог со сборками: $BASE_URL/bloom-<arch>.tar.gz и .sha256 (по умолчанию — последний выпуск на GitHub).
-BASE_URL="${BLOOM_URL:-https://github.com/Loretiks/bloom-router/releases/latest/download}"
+REPO=Loretiks/bloom-router
+# Зеркала GitHub (префикс + полный адрес файла на github.com) — если github.com с роутера недоступен.
+MIRRORS="https://ghfast.top/ https://gh-proxy.com/ https://gh-proxy.org/ https://ghproxy.net/"
+# Открытый ключ usign (вторая строка файла .pub) для проверки подписи SHA256SUMS. Пусто — подпись не проверяется.
+# Если ключ задан, без верной SHA256SUMS.sig установка не идёт. Как создать ключ — в scripts/release.sh.
+SIGN_KEY=""
+ARCHS="aarch64 x86_64 armv7 mipsel mips riscv64"
+LOG=/tmp/bloom-install.log
+WORK=/tmp/bloom-install
+LAST_MIRROR=/tmp/bloom-mirror
 
-say() { printf '%s\n' "$*"; }
-die() { printf 'Ошибка: %s\n' "$*" >&2; exit 1; }
+usage() {
+	cat <<'EOF'
+Bloom для роутеров (OpenWrt; Keenetic и другие с Entware) — установка, обновление и удаление.
 
-[ "$(id -u)" = 0 ] || die "запустите от root"
-[ -f /etc/openwrt_release ] || die "это не OpenWrt"
-[ -x /sbin/fw4 ] || die "нужен OpenWrt 22.03 или новее (межсетевой экран fw4/nftables)"
+  sh install.sh [флаги]
 
-case "$(uname -m)" in
-	aarch64|arm64) ARCH=aarch64 ;;
-	x86_64|amd64) ARCH=x86_64 ;;
-	*) die "процессор $(uname -m) пока не поддерживается (есть сборки для ARM64 и x86_64)" ;;
-esac
+  -y, --yes             ничего не спрашивать
+  -n, --dry-run         всё проверить и скачать, но ничего не менять
+  --arch <процессор>    aarch64, x86_64, armv7, mipsel, mips, riscv64 (по умолчанию — определить)
+  --format <формат>     auto (по умолчанию), apk (OpenWrt 25.12+), ipk (22.03–24.10), tar (архив; на Entware — только он)
+  --version <версия>    например v0.2.0 (по умолчанию — последняя)
+  --proxy <адрес>       прокси для загрузки: http://host:port, https://…, socks5h://host:port (socks — нужен curl)
+  --mirror <префикс>    своё зеркало GitHub, пробуется первым: <префикс>https://github.com/…/файл
+  --local <файл>        поставить скачанный файл (.apk, .ipk или .tar.gz); рядом может лежать SHA256SUMS
+  --uninstall           удалить Bloom (настройки остаются; с --purge — удалить и их)
+  -h, --help            эта справка
 
-# Место: ~18 МБ программа + ~4 МБ гео-файлы.
-FREE_KB=$(df -k /overlay 2>/dev/null | awk 'NR==2 {print $4}')
-[ -z "$FREE_KB" ] && FREE_KB=$(df -k / | awk 'NR==2 {print $4}')
-[ "${FREE_KB:-0}" -ge 26000 ] || die "мало места во флеш-памяти: свободно $((FREE_KB / 1024)) МБ, нужно 26 МБ"
+Без доступа к github.com установщик сам пробует зеркала: ghfast.top, gh-proxy.com, gh-proxy.org, ghproxy.net.
+Журнал: /tmp/bloom-install.log
+EOF
+}
 
-# Модули ядра для перехвата (в стандартных образах их нет). Уже стоят — интернет не нужен.
-if command -v apk >/dev/null 2>&1; then
-	installed() { apk info -e "$1" >/dev/null 2>&1; }
-	pm_update() { apk update >/dev/null; }
-	pm_add() { apk add "$@" >/dev/null; }
+# --- сообщения --------------------------------------------------------------------------------------------------
+
+log() { printf '%s\n' "$*" >> "$LOG"; }
+say() { printf '%s\n' "$*"; log "$*"; }
+warn() { printf 'Внимание: %s\n' "$*"; log "Внимание: $*"; }
+die() {
+	printf 'Ошибка: %s\n' "$*" >&2
+	log "Ошибка: $*"
+	printf 'Подробности — в журнале %s\n' "$LOG" >&2
+	cleanup_work
+	exit 1
+}
+cleanup_work() { rm -rf "$WORK"; }
+
+# Спросить «да/нет». Только в терминале и без -y; иначе — «да».
+confirm() {
+	[ "$YES" = 1 ] && return 0
+	[ -t 0 ] || return 0
+	printf '%s [y/N] ' "$1"
+	read -r answer
+	case "$answer" in y|Y|yes|Yes|д|Д|да|Да) return 0 ;; esac
+	return 1
+}
+
+# --- флаги ------------------------------------------------------------------------------------------------------
+
+YES=0
+DRY=0
+ARCH_OPT=""
+FORMAT=auto
+TAG=latest
+PROXY=""
+CUSTOM_MIRRORS=""
+LOCAL=""
+UNINSTALL=0
+PURGE=0
+
+need_value() { [ -n "$2" ] || die "после $1 нужно значение (sh install.sh --help)"; }
+while [ $# -gt 0 ]; do
+	case "$1" in
+		-y|--yes) YES=1 ;;
+		-n|--dry-run) DRY=1 ;;
+		--arch) need_value "$1" "$2"; ARCH_OPT=$2; shift ;;
+		--arch=*) ARCH_OPT=${1#*=} ;;
+		--format) need_value "$1" "$2"; FORMAT=$2; shift ;;
+		--format=*) FORMAT=${1#*=} ;;
+		--version) need_value "$1" "$2"; TAG=$2; shift ;;
+		--version=*) TAG=${1#*=} ;;
+		--proxy) need_value "$1" "$2"; PROXY=$2; shift ;;
+		--proxy=*) PROXY=${1#*=} ;;
+		--mirror) need_value "$1" "$2"; CUSTOM_MIRRORS="$CUSTOM_MIRRORS $2"; shift ;;
+		--mirror=*) CUSTOM_MIRRORS="$CUSTOM_MIRRORS ${1#*=}" ;;
+		--local) need_value "$1" "$2"; LOCAL=$2; shift ;;
+		--local=*) LOCAL=${1#*=} ;;
+		--uninstall) UNINSTALL=1 ;;
+		--purge) PURGE=1 ;;
+		-h|--help) usage; exit 0 ;;
+		-*) printf 'Неизвестный флаг: %s\n\n' "$1" >&2; usage >&2; exit 2 ;;
+		*) LOCAL=$1 ;;  # как раньше: sh install.sh /tmp/bloom-….tar.gz
+	esac
+	shift
+done
+case "$FORMAT" in auto|apk|ipk|tar) ;; *) printf 'Формат: auto, apk, ipk или tar (а не «%s»)\n' "$FORMAT" >&2; exit 2 ;; esac
+case "$TAG" in latest|v*) ;; *) TAG="v$TAG" ;; esac
+
+: > "$LOG"
+log "bloom install.sh $(date '+%Y-%m-%d %H:%M:%S'); флаги: dry=$DRY arch=$ARCH_OPT format=$FORMAT version=$TAG mirror=$CUSTOM_MIRRORS local=$LOCAL proxy=${PROXY:+да}"
+
+# --- система ----------------------------------------------------------------------------------------------------
+
+[ "$(id -u 2>/dev/null || echo 0)" = 0 ] || die "запустите от root (по SSH: ssh root@192.168.1.1)"
+
+# OpenWrt — пакет в системе. Entware (Keenetic и др.: прошивка своя, Bloom целиком в /opt, менеджер пакетов —
+# /opt/bin/opkg) — так же различает их и сама программа.
+OPKG=opkg
+if [ -f /etc/openwrt_release ]; then
+	PLATFORM=openwrt
+	BIN=/usr/bin/bloom
+	SHARE=/usr/share/bloom
+	DATA=/etc/bloom
+	INIT=/etc/init.d/bloom
+	LOG_HINT="журнал: logread -e bloom"
+elif [ -x /opt/bin/opkg ] && [ -d /opt/etc ]; then
+	PLATFORM=entware
+	BIN=/opt/sbin/bloom
+	SHARE=/opt/share/bloom
+	DATA=/opt/etc/bloom
+	INIT=/opt/etc/init.d/S99bloom
+	LOG_HINT="журнал: tail -50 /opt/var/log/bloom.log"
+	OPKG=/opt/bin/opkg
+	export PATH="/opt/sbin:/opt/bin:$PATH"
+	WORK=/opt/tmp/bloom-install  # на накопителе: /tmp у Keenetic — небольшая оперативная память
 else
-	installed() { opkg list-installed "$1" 2>/dev/null | grep -q .; }
-	pm_update() { opkg update >/dev/null; }
-	pm_add() { opkg install "$@" >/dev/null; }
-fi
-NEED=""
-for m in kmod-nft-tproxy kmod-nft-socket; do installed "$m" || NEED="$NEED $m"; done
-if [ -n "$NEED" ]; then
-	say "Модули ядра для перехвата трафика…"
-	pm_update || die "не удалось обновить список пакетов — есть ли интернет у роутера?"
-	# shellcheck disable=SC2086
-	pm_add $NEED || die "не удалось поставить$NEED"
+	die "это не OpenWrt и не Entware. Bloom для роутеров работает на OpenWrt 22.03+, а на Keenetic — через Entware
+  (поставьте Entware на USB-накопитель: https://help.keenetic.com/hc/ru/articles/360021214160)"
 fi
 
-PKG="$1"
-if [ -z "$PKG" ]; then
-	PKG=/tmp/bloom-$ARCH.tar.gz
-	say "Загрузка Bloom ($ARCH)…"
-	uclient-fetch -q -O "$PKG" "$BASE_URL/bloom-$ARCH.tar.gz" || die "не удалось скачать сборку"
-	SUM=$(uclient-fetch -q -O - "$BASE_URL/bloom-$ARCH.tar.gz.sha256" | awk '{print $1}')
-	[ "$(sha256sum "$PKG" | awk '{print $1}')" = "$SUM" ] || { rm -f "$PKG"; die "файл повреждён при загрузке, попробуйте ещё раз"; }
+PM=""
+if [ "$PLATFORM" = entware ]; then
+	PM=opkg  # Entware: только его opkg
+elif command -v apk >/dev/null 2>&1 && apk --version 2>/dev/null | grep -q 'apk-tools 3'; then
+	PM=apk
+elif command -v opkg >/dev/null 2>&1; then
+	PM=opkg
 fi
-[ -f "$PKG" ] || die "нет файла $PKG"
-tar -tzf "$PKG" | grep -qx 'usr/bin/bloom' || die "$PKG — не сборка Bloom"
-tar -xzOf "$PKG" usr/share/bloom/arch 2>/dev/null | grep -qx "$ARCH" || die "сборка не для этого процессора ($ARCH)"
+pm_has() {
+	case "$PM" in
+		apk) apk info -e "$1" >/dev/null 2>&1 ;;
+		opkg) "$OPKG" status "$1" 2>/dev/null | grep -q '^Status:.* installed' ;;
+		*) return 1 ;;
+	esac
+}
+pm_update() {
+	case "$PM" in
+		apk) apk update >> "$LOG" 2>&1 ;;
+		opkg) "$OPKG" update >> "$LOG" 2>&1 ;;
+	esac
+}
+pm_add() {
+	case "$PM" in
+		apk) apk add "$@" >> "$LOG" 2>&1 ;;
+		opkg) "$OPKG" install "$@" >> "$LOG" 2>&1 ;;
+	esac
+}
+
+pm_hint() {  # как поставить пакеты вручную — для сообщений
+	case "$PM" in
+		apk) echo "apk update && apk add $*" ;;
+		opkg) echo "opkg update && opkg install $*" ;;
+		*) echo "поставьте $*" ;;
+	esac
+}
+
+# Вернуть обычный интернет (неудачная установка, удаление): restore.sh из новой или старой версии, а если их нет —
+# то же самое здесь.
+net_restore() {
+	for script in "$SHARE/restore.sh" "$WORK/restore.sh"; do
+		[ -f "$script" ] && { sh "$script" -q >> "$LOG" 2>&1; return 0; }
+	done
+	[ -f "$INIT" ] && "$INIT" stop >> "$LOG" 2>&1
+	[ -x "$BIN" ] && "$BIN" cleanup >> "$LOG" 2>&1
+	command -v nft >/dev/null 2>&1 && nft delete table inet bloom >/dev/null 2>&1
+	for family in -4 -6; do
+		n=0
+		while [ $n -lt 32 ] && ip "$family" rule del fwmark 0xb1 lookup 177 >/dev/null 2>&1; do n=$((n + 1)); done
+		ip "$family" route flush table 177 >/dev/null 2>&1
+	done
+	if ls /tmp/dnsmasq*.d/bloom.conf >/dev/null 2>&1; then
+		rm -f /tmp/dnsmasq*.d/bloom.conf
+		[ -x /etc/init.d/dnsmasq ] && /etc/init.d/dnsmasq restart >/dev/null 2>&1
+	fi
+}
+
+# Модуль ядра есть: загружен, встроен или лежит файлом.
+has_kmod() {
+	[ -d "/sys/module/$1" ] || [ -f "/lib/modules/$(uname -r)/$1.ko" ] ||
+		grep -qs "/$1.ko" "/lib/modules/$(uname -r)/modules.builtin"
+}
+
+# --- удаление ---------------------------------------------------------------------------------------------------
+
+if [ "$UNINSTALL" = 1 ]; then
+	if [ -f "$SHARE/uninstall.sh" ] || pm_has bloom || [ -e "$BIN" ] || [ -e "$INIT" ]; then
+		if [ "$PURGE" = 1 ]; then q="Удалить Bloom вместе с настройками?"; else q="Удалить Bloom? Настройки останутся в $DATA."; fi
+		[ "$DRY" = 1 ] && { say "Проверка (--dry-run): Bloom установлен, удаление пропускаю."; exit 0; }
+		confirm "$q" || { say "Отменено."; exit 0; }
+		if [ -f "$SHARE/uninstall.sh" ]; then
+			if [ "$PURGE" = 1 ]; then sh "$SHARE/uninstall.sh" --purge; else sh "$SHARE/uninstall.sh"; fi
+			exit $?
+		fi
+		# Скрипта удаления нет (повреждённая установка) — через менеджер пакетов и вручную.
+		net_restore
+		if [ "$PLATFORM" = entware ]; then
+			rm -f /opt/sbin/bloom /opt/sbin/bloom-off /opt/etc/init.d/S99bloom /opt/etc/ndm/netfilter.d/90-bloom.sh \
+				/opt/var/run/bloom.pid /opt/var/run/bloom-daemon.pid /opt/var/run/bloom.stopping
+			rm -rf /opt/share/bloom /tmp/bloom
+		else
+			case "$PM" in apk) apk del bloom >> "$LOG" 2>&1 ;; opkg) opkg remove bloom >> "$LOG" 2>&1 ;; esac
+			rm -f /usr/bin/bloom /usr/sbin/bloom-off /etc/init.d/bloom /etc/rc.d/S??bloom /etc/rc.d/K??bloom \
+				/etc/hotplug.d/iface/90-bloom /etc/uci-defaults/99-bloom /lib/upgrade/keep.d/bloom \
+				/usr/share/luci/menu.d/luci-app-bloom.json /usr/share/rpcd/acl.d/luci-app-bloom.json
+			rm -rf /usr/share/bloom /www/luci-static/resources/view/bloom /tmp/bloom
+		fi
+		[ "$PURGE" = 1 ] && rm -rf "$DATA" "$DATA"-backup-*
+		say "Bloom удалён."
+	else
+		net_restore
+		if [ "$PURGE" = 1 ] && [ -n "$(ls -d "$DATA" "$DATA"-backup-* 2>/dev/null)" ]; then
+			[ "$DRY" = 1 ] && { say "Проверка (--dry-run): Bloom не установлен, остались настройки в $DATA — удаление пропускаю."; exit 0; }
+			confirm "Bloom не установлен. Удалить оставшиеся настройки ($DATA)?" || { say "Отменено."; exit 0; }
+			rm -rf "$DATA" "$DATA"-backup-*
+			say "Bloom не установлен; оставшиеся настройки удалены."
+		else
+			say "Bloom не установлен."
+		fi
+	fi
+	exit 0
+fi
+
+if [ "$PLATFORM" = openwrt ]; then
+	if [ ! -x /sbin/fw4 ] || ! command -v nft >/dev/null 2>&1; then
+		die "нужен OpenWrt 22.03 или новее (межсетевой экран fw4 и nftables), а здесь $(. /etc/openwrt_release; echo "$DISTRIB_DESCRIPTION")"
+	fi
+elif ! command -v nft >/dev/null 2>&1; then
+	# Keenetic: перехват — через iptables; модули ядра для него даёт компонент прошивки (программа грузит их сама).
+	missing=""
+	for m in xt_TPROXY xt_socket xt_set; do has_kmod "$m" || missing="$missing $m"; done
+	[ -z "$missing" ] || die "нет модулей ядра для перехвата трафика:$missing. В веб-интерфейсе Keenetic: «Общие настройки» →
+  «Изменить набор компонентов» → включите «Модули ядра подсистемы Netfilter» (для IPv6 — ещё «Протокол IPv6»),
+  обновите прошивку с ними и запустите установку снова"
+fi
+if ! command -v sha256sum >/dev/null 2>&1 && [ "$PLATFORM" = entware ]; then
+	say "Ставлю sha256sum для проверки файлов (coreutils-sha256sum)…"
+	{ pm_update && pm_add coreutils-sha256sum; } >/dev/null 2>&1
+fi
+command -v sha256sum >/dev/null 2>&1 || die "нет sha256sum — без проверки контрольной суммы ставить нельзя"
+
+# --- процессор --------------------------------------------------------------------------------------------------
+
+# Название процессора у OpenWrt (aarch64_cortex-a53, mipsel_24kc, …) или у Entware (mipsel-3.4, aarch64-3.10) →
+# наша сборка. Не подходит — CPU_PROBLEM.
+DETECTED=""
+CPU_PROBLEM=""
+if [ "$PLATFORM" = entware ]; then
+	CPU=$("$OPKG" print-architecture 2>/dev/null | awk '$2 != "all" && $2 != "noarch" { a = $2 } END { print a }')
+	case "$CPU" in
+		aarch64-*) DETECTED=aarch64 ;;
+		mipsel-*) DETECTED=mipsel ;;
+		mips-*) DETECTED=mips ;;
+		*) CPU_PROBLEM="Entware для процессора ${CPU:-$(uname -m)} пока не поддерживается" ;;
+	esac
+else
+	CPU=$(. /etc/openwrt_release 2>/dev/null; echo "$DISTRIB_ARCH")
+	[ -z "$CPU" ] && [ "$PM" = apk ] && CPU=$(apk --print-arch 2>/dev/null)
+	[ -z "$CPU" ] && [ "$PM" = opkg ] &&
+		CPU=$(opkg print-architecture 2>/dev/null | awk '$2 != "all" && $2 != "noarch" { a = $2 } END { print a }')
+fi
+[ -z "$CPU" ] && CPU=$(uname -m)
+[ "$PLATFORM" = entware ] || case "$CPU" in
+	aarch64*|arm64) DETECTED=aarch64 ;;
+	x86_64*|amd64) DETECTED=x86_64 ;;
+	arm_cortex-a*|armv7*)
+		# Сборка ARMv7 использует аппаратную плавающую точку (VFPv3) — без неё программа не запустится.
+		case "$CPU" in
+			*vfp*|*neon*) DETECTED=armv7 ;;
+			*) if grep -qwE 'vfpv3|vfpv3d16|vfpv4' /proc/cpuinfo 2>/dev/null; then DETECTED=armv7
+			   else CPU_PROBLEM="процессор ARM без блока плавающей точки (VFPv3) — $CPU — пока не поддерживается"; fi ;;
+		esac ;;
+	arm*) CPU_PROBLEM="процессор $CPU (ARMv5/ARMv6) не поддерживается — нужен ARMv7 или новее" ;;
+	mips64*) CPU_PROBLEM="процессор MIPS64 ($CPU) пока не поддерживается" ;;
+	mipsel*) DETECTED=mipsel ;;
+	mips_*) DETECTED=mips ;;
+	mips)
+		# Порядок байт — по самой системе: 6-й байт ELF-заголовка busybox (1 — little endian, это mipsel).
+		if [ "$(dd if=/bin/busybox bs=1 skip=5 count=1 2>/dev/null)" = "$(printf '\001')" ]; then DETECTED=mipsel; else DETECTED=mips; fi ;;
+	riscv64*) DETECTED=riscv64 ;;
+	i386*|i486*|i586*|i686*|x86) CPU_PROBLEM="32-битный x86 ($CPU) не поддерживается — нужен x86_64" ;;
+	*) CPU_PROBLEM="процессор $CPU пока не поддерживается" ;;
+esac
+if [ -n "$ARCH_OPT" ]; then
+	case " $ARCHS " in *" $ARCH_OPT "*) ;; *) die "--arch: есть сборки для $ARCHS (а не «${ARCH_OPT}»)" ;; esac
+	ARCH=$ARCH_OPT
+	[ "$ARCH" != "$DETECTED" ] && warn "выбран процессор $ARCH, а у роутера ${DETECTED:-$CPU} — программа может не запуститься"
+else
+	if [ -z "$DETECTED" ] && [ "$PLATFORM" = entware ]; then
+		die "$CPU_PROBLEM. Для Entware есть сборки: mipsel-3.4 (Keenetic на MT7621 и др.), mips-3.4, aarch64-3.10."
+	fi
+	[ -n "$DETECTED" ] || die "$CPU_PROBLEM. Есть сборки для: ARM64 (aarch64), x86_64, ARMv7, MIPS (mipsel — MT7621, mips — Qualcomm), RISC-V 64."
+	ARCH=$DETECTED
+fi
+
+# --- формат -----------------------------------------------------------------------------------------------------
+
+if [ -n "$LOCAL" ]; then
+	[ -f "$LOCAL" ] || die "нет файла $LOCAL"
+	case "$LOCAL" in
+		*.apk) LOCAL_FMT=apk ;;
+		*.ipk) LOCAL_FMT=ipk ;;
+		*.tar.gz|*.tgz) LOCAL_FMT=tar ;;
+		*) die "$LOCAL: ожидается .apk, .ipk или .tar.gz" ;;
+	esac
+	[ "$FORMAT" != auto ] && [ "$FORMAT" != "$LOCAL_FMT" ] && die "--format $FORMAT, а файл $LOCAL — $LOCAL_FMT"
+	FORMAT=$LOCAL_FMT
+fi
+if [ "$PLATFORM" = entware ]; then
+	case "$FORMAT" in auto|tar) ;; *) die "на Entware Bloom ставится из архива .tar.gz (а не $FORMAT)" ;; esac
+	FORMAT=tar
+fi
+case "$FORMAT" in
+	auto) case "$PM" in apk) FMT=apk ;; opkg) FMT=ipk ;; *) FMT=tar ;; esac ;;
+	apk) [ "$PM" = apk ] || die "пакеты .apk — для OpenWrt 25.12 и новее (apk-tools 3), здесь их не поставить; уберите --format или возьмите ipk/tar"; FMT=apk ;;
+	ipk) [ "$PM" = opkg ] || die "пакеты .ipk — для OpenWrt 22.03–24.10 (opkg), здесь их не поставить; уберите --format или возьмите apk/tar"; FMT=ipk ;;
+	tar) FMT=tar ;;
+esac
+ext_of() { case "$1" in tar) echo tar.gz ;; *) echo "$1" ;; esac; }
+
+if [ "$PLATFORM" = entware ]; then
+	OS_NAME="Entware ($(uname -s) $(uname -r))"
+	say "Роутер: $OS_NAME, процессор $CPU → сборка $ARCH, архив tar.gz в /opt"
+else
+	OS_NAME=$(. /etc/openwrt_release; echo "$DISTRIB_DESCRIPTION")
+	say "Роутер: $OS_NAME, процессор $CPU → сборка $ARCH, формат $FMT"
+fi
+
+# --- проверки до загрузки ---------------------------------------------------------------------------------------
+
+# Часы: без верного времени не работают ни HTTPS (загрузка), ни VPN (TLS, REALITY).
+if [ "$(date +%Y)" -lt 2025 ] && [ "$PLATFORM" = entware ]; then
+	warn "часы роутера показывают $(date '+%d.%m.%Y %H:%M') — время не синхронизировано. Без точного времени не работают
+  ни загрузка по HTTPS, ни VPN. Включите синхронизацию времени в настройках роутера (Keenetic: «Общие настройки»)"
+elif [ "$(date +%Y)" -lt 2025 ]; then
+	warn "часы роутера показывают $(date '+%d.%m.%Y %H:%M') — время не синхронизировано. Без точного времени не работают
+  ни загрузка по HTTPS, ни VPN. Включите синхронизацию: LuCI → Система → Система → «Синхронизация времени»,
+  или командой: uci set system.ntp.enabled=1; uci commit system; /etc/init.d/sysntpd restart"
+elif [ "$PLATFORM" = openwrt ] && [ "$(uci -q get system.ntp.enabled)" = 0 ]; then
+	say "Подсказка: синхронизация времени выключена. Если часы собьются (например, после отключения питания), VPN не подключится —
+  включите её: LuCI → Система → Система → «Синхронизация времени»."
+fi
+
+# Другие прокси и обходы блокировок, которые тоже перехватывают трафик (TPROXY) и DNS.
+CONFLICTS=""
+add_conflict() { case " $CONFLICTS " in *" $1 "*) ;; *) CONFLICTS="$CONFLICTS $1" ;; esac; }
+for svc in podkop forkop passwall passwall2 ssclash openclash clash mihomo nikki tachyon homeproxy \
+	sing-box xray v2raya shadowsocks-libev ssr-plus bypass zeroblock; do
+	[ -x "/etc/init.d/$svc" ] && /etc/init.d/"$svc" running >/dev/null 2>&1 && add_conflict "$svc"
+done
+for proc in sing-box xray v2ray mihomo clash ss-redir tachyon tachyon-core; do
+	pidof "$proc" >/dev/null 2>&1 && add_conflict "$proc"
+done
+TPROXY_TABLES=$(nft list ruleset 2>/dev/null |
+	awk '/^table / { t = $2 " " $3 } /tproxy/ && t != "inet bloom" && !seen[t]++ { printf "%s%s", sep, t; sep = ", " }')
+# iptables (Keenetic: XKeen, sing-box и др.): TPROXY не в наших цепочках BLOOM_*.
+if command -v iptables-save >/dev/null 2>&1 &&
+	iptables-save -t mangle 2>/dev/null | grep -- '-j TPROXY' | grep -qv '^-A BLOOM_'; then
+	TPROXY_TABLES="${TPROXY_TABLES:+$TPROXY_TABLES, }iptables mangle"
+fi
+if [ -n "$CONFLICTS$TPROXY_TABLES" ]; then
+	if [ "$PLATFORM" = entware ]; then stop_hint="/opt/etc/init.d/S<NN><имя> stop"; else stop_hint="/etc/init.d/<имя> stop && /etc/init.d/<имя> disable"; fi
+	warn "на роутере работает другой прокси или обход блокировок:${CONFLICTS:+$CONFLICTS}${TPROXY_TABLES:+ (перехват: $TPROXY_TABLES)}.
+  Он тоже перехватывает трафик и DNS — вместе с Bloom интернет может пропасть. Лучше остановить его:
+  $stop_hint"
+	[ "$DRY" = 1 ] || confirm "Всё равно поставить Bloom?" || { say "Отменено."; exit 0; }
+fi
+
+# Место. Для загрузки — /tmp (на OpenWrt это оперативная память; на Entware — /opt/tmp на накопителе): сам файл
+# (~12 МБ) и программа из него для пробного запуска (~25 МБ).
+free_kb() { df -k "$1" 2>/dev/null | awk 'END { print $(NF - 2) + 0 }'; }
+if [ "$PLATFORM" = entware ]; then TMP_DIR=/opt; FLASH=/opt; else TMP_DIR=/tmp; fi
+TMP_FREE=$(free_kb "$TMP_DIR")
+[ "$TMP_FREE" -ge 16000 ] || die "мало свободного места в $TMP_DIR: $((TMP_FREE / 1024)) МБ, нужно хотя бы 16 МБ"
+SMOKE=1
+if [ "$TMP_FREE" -lt 42000 ]; then
+	SMOKE=0
+	warn "в $TMP_DIR свободно $((TMP_FREE / 1024)) МБ — пробный запуск до установки пропускаю, проверю после"
+fi
+if [ "$PLATFORM" = entware ]; then :; elif grep -q ' /overlay ' /proc/mounts; then FLASH=/overlay; else FLASH=/; fi
+OLD_KB=0
+[ -f "$BIN" ] && OLD_KB=$(du -k "$BIN" | awk '{ print $1 }')
+FLASH_FREE=$(free_kb "$FLASH")
+# Грубая проверка до загрузки (точная — по размеру из пакета, ниже): сборки для MIPS заметно меньше.
+case "$ARCH" in mips|mipsel) MIN_KB=15000 ;; *) MIN_KB=22000 ;; esac
+[ $((FLASH_FREE + OLD_KB)) -ge $MIN_KB ] ||
+	die "мало места в $FLASH: свободно $((FLASH_FREE / 1024)) МБ, нужно около $((MIN_KB / 1000 + 2)) МБ"
+
+# --- загрузка ---------------------------------------------------------------------------------------------------
+
+rm -rf "$WORK"
+mkdir -p "$WORK" || die "не создать $WORK"
+trap 'cleanup_work' EXIT
+trap 'cleanup_work; exit 1' INT TERM
+
+DL=""
+if [ -n "$PROXY" ]; then
+	if command -v curl >/dev/null 2>&1; then
+		DL=curl
+	else
+		case "$PROXY" in
+			http://*|https://*)
+				export http_proxy="$PROXY" https_proxy="$PROXY"
+				warn "curl нет — прокси передаю uclient-fetch/wget через http_proxy (для https-адресов надёжнее с curl: $(pm_hint curl))" ;;
+			*) die "прокси $PROXY работает только через curl. Поставьте его ($(pm_hint curl)) или возьмите http-прокси" ;;
+		esac
+	fi
+fi
+if [ -z "$DL" ]; then
+	if [ "$PLATFORM" = entware ]; then tools="curl wget uclient-fetch"; else tools="uclient-fetch wget curl"; fi
+	for tool in $tools; do command -v "$tool" >/dev/null 2>&1 && { DL=$tool; break; }; done
+fi
+[ -n "$DL" ] || [ -n "$LOCAL" ] || die "нечем скачивать: нет ни uclient-fetch, ни wget, ни curl"
+
+# Скачать url в файл; $3 — сколько секунд ждать соединения/ответа. При сетевой ошибке — ещё раз только по IPv4
+# (частая беда: IPv6 у роутера есть, а до сайта по нему не дойти). Проверку сертификата не отключаем никогда.
+RETRY_V4=""
+[ -n "$(ip -6 route show default 2>/dev/null)" ] && RETRY_V4=-4  # без IPv6-маршрута повтор по IPv4 ничего не даст
+fetch() {
+	for v4 in "" $RETRY_V4; do
+		case "$DL" in
+			curl)
+				# shellcheck disable=SC2086
+				curl -fsSL $v4 --connect-timeout "$3" --speed-limit 2048 --speed-time 30 ${PROXY:+--proxy "$PROXY"} \
+					-o "$2" "$1" >> "$LOG" 2>&1
+				rc=$?
+				[ $rc = 0 ] && return 0
+				case $rc in 6|7|28|35|52|56) ;; *) return $rc ;; esac ;;  # только сетевые ошибки — повтор по IPv4
+			uclient-fetch)
+				# shellcheck disable=SC2086
+				uclient-fetch -q $v4 -T "$3" -O "$2" "$1" >> "$LOG" 2>&1 && return 0 ;;
+			wget)
+				wget -q -T "$3" -O "$2" "$1" >> "$LOG" 2>&1 && return 0
+				return 1 ;;
+		esac
+	done
+	return 1
+}
+
+# Ответ зеркала может оказаться страницей с ошибкой вместо файла.
+is_html() { dd if="$1" bs=1024 count=1 2>/dev/null | grep -qiE '<!doctype|<html|<head|error code:'; }
+is_gzip() { [ "$(dd if="$1" bs=2 count=1 2>/dev/null)" = "$(printf '\037\213')" ]; }
+magic_ok() {  # файл формат
+	case "$2" in
+		apk) [ "$(dd if="$1" bs=4 count=1 2>/dev/null)" = ADBd ] || is_gzip "$1" ;;  # apk v3 или v2
+		ipk) is_gzip "$1" || [ "$(dd if="$1" bs=7 count=1 2>/dev/null)" = '!<arch>' ] ;;
+		tar) is_gzip "$1" ;;
+		sums) ! is_html "$1" && grep -qE '^[0-9a-f]{64}  ' "$1" &&
+			! grep -vqE '^[0-9a-f]{64} [ *][A-Za-z0-9._+~-]+$' "$1" ;;  # каждая строка — «сумма  имя»
+		sig) ! is_html "$1" && grep -q '^untrusted comment:' "$1" ;;
+	esac
+}
+
+if [ "$TAG" = latest ]; then REL="https://github.com/$REPO/releases/latest/download"
+else REL="https://github.com/$REPO/releases/download/$TAG"; fi
+DIRECT_FAILED=0
+
+# Откуда пробовать, по порядку. $1=sums: сначала github.com (контрольным суммам с зеркала верим меньше),
+# иначе: свои зеркала (--mirror), github.com, зеркало, которое сработало в прошлый раз, остальные.
+sources() {
+	list=""
+	add_src() { case " $list " in *" $1 "*) ;; *) list="$list $1" ;; esac; }
+	if [ "$1" = sums ]; then
+		[ "$DIRECT_FAILED" = 1 ] || add_src direct
+		for m in $CUSTOM_MIRRORS; do add_src "$m"; done
+	else
+		for m in $CUSTOM_MIRRORS; do add_src "$m"; done
+		[ "$DIRECT_FAILED" = 1 ] || add_src direct
+	fi
+	last=$(cat "$LAST_MIRROR" 2>/dev/null)
+	[ -n "$last" ] && add_src "$last"
+	for m in $MIRRORS; do add_src "$m"; done
+	echo "$list"
+}
+url_of() {  # источник файл
+	if [ "$1" = direct ]; then echo "$REL/$2"; else echo "${1%/}/$REL/$2"; fi
+}
+
+# Скачать файл выпуска: перебор источников, проверка формата (и контрольной суммы, если задана $EXPECT).
+# Результат: файл $2, источник в $SRC.
+download() {  # имя файл вид(sums|sig|apk|ipk|tar) секунд
+	SRC=""
+	kind=$3
+	order=sums
+	[ "$kind" = sums ] || [ "$kind" = sig ] || order=pkg
+	for src in $(sources "$order"); do
+		url=$(url_of "$src" "$1")
+		log "загрузка: $url"
+		if fetch "$url" "$2.part" "$4" && [ -s "$2.part" ] && magic_ok "$2.part" "$kind"; then
+			if [ -n "$EXPECT" ] && [ "$(sha256sum "$2.part" | cut -d' ' -f1)" != "$EXPECT" ]; then
+				log "контрольная сумма не совпала: $url"
+			else
+				mv "$2.part" "$2"
+				SRC=$src
+				[ "$src" = direct ] || echo "$src" > "$LAST_MIRROR"
+				return 0
+			fi
+		else
+			log "не скачалось или не тот файл: $url"
+		fi
+		rm -f "$2.part"
+		[ "$src" = direct ] && DIRECT_FAILED=1
+	done
+	return 1
+}
+src_name() { if [ "$1" = direct ]; then echo github.com; else echo "$1" | sed 's,^[a-z]*://,,; s,/*$,,'; fi; }
+
+# Подпись SHA256SUMS (если в установщик вшит ключ).
+check_signature() {  # SHA256SUMS SHA256SUMS.sig
+	[ -n "$SIGN_KEY" ] || return 0
+	[ -s "$2" ] || die "нет подписи SHA256SUMS.sig — без неё ставить нельзя"
+	if ! command -v usign >/dev/null 2>&1; then
+		say "Ставлю usign для проверки подписи…"
+		{ pm_update && pm_add usign; } || die "нет usign для проверки подписи ($(pm_hint usign))"
+	fi
+	printf 'untrusted comment: Bloom\n%s\n' "$SIGN_KEY" > "$WORK/key.pub"
+	usign -V -q -p "$WORK/key.pub" -m "$1" -x "$2" >> "$LOG" 2>&1 ||
+		die "подпись SHA256SUMS неверна — файлы подменены или повреждены, ставить нельзя"
+	say "Подпись выпуска проверена."
+}
+
+pick_file() {  # формат → имя файла для нашего процессора из SHA256SUMS
+	awk -v p="bloom-$ARCH-" -v s=".$(ext_of "$1")" '
+		{ n = $2; sub(/^\*/, "", n) }
+		substr(n, 1, length(p)) == p && substr(n, length(n) - length(s) + 1) == s { print n; exit }' "$WORK/SHA256SUMS"
+}
+
+if [ -n "$LOCAL" ]; then
+	PKG=$LOCAL  # на месте, без копии: /tmp — это оперативная память
+	magic_ok "$PKG" "$FMT" || die "$LOCAL — не пакет Bloom (повреждён или это страница с ошибкой)"
+	SUMS="$(dirname "$LOCAL")/SHA256SUMS"
+	if [ -f "$SUMS" ]; then
+		cp "$SUMS" "$WORK/SHA256SUMS"
+		[ -f "$SUMS.sig" ] && cp "$SUMS.sig" "$WORK/SHA256SUMS.sig"
+		check_signature "$WORK/SHA256SUMS" "$WORK/SHA256SUMS.sig"
+		want=$(awk -v f="$(basename "$LOCAL")" '{ n = $2; sub(/^\*/, "", n) } n == f { print $1; exit }' "$WORK/SHA256SUMS")
+		[ -n "$want" ] || die "$(basename "$LOCAL") нет в $SUMS"
+		[ "$(sha256sum "$PKG" | cut -d' ' -f1)" = "$want" ] || die "$LOCAL повреждён: контрольная сумма не совпадает с $SUMS"
+		say "Файл: $LOCAL (контрольная сумма совпала)"
+	else
+		[ -n "$SIGN_KEY" ] && die "рядом с $LOCAL нет SHA256SUMS и SHA256SUMS.sig — без проверки подписи ставить нельзя"
+		warn "рядом с $LOCAL нет SHA256SUMS — контрольную сумму не проверяю"
+	fi
+else
+	say "Загрузка списка файлов выпуска ($TAG)…"
+	EXPECT=""
+	download SHA256SUMS "$WORK/SHA256SUMS" sums 10 ||
+		die "не удалось скачать SHA256SUMS ни с github.com, ни с зеркал. Варианты: --proxy, --mirror, или скачайте файлы
+  на компьютере и поставьте через --local (см. README)$([ "$PLATFORM" = entware ] && [ "$DL" != curl ] && printf '%s' ".
+  Для HTTPS на Entware нужен curl: opkg update && opkg install curl")"
+	[ "$SRC" = direct ] || say "github.com недоступен — контрольные суммы взяты с зеркала $(src_name "$SRC")"
+	if [ -n "$SIGN_KEY" ]; then
+		download SHA256SUMS.sig "$WORK/SHA256SUMS.sig" sig 10 || die "не удалось скачать подпись SHA256SUMS.sig"
+		check_signature "$WORK/SHA256SUMS" "$WORK/SHA256SUMS.sig"
+	fi
+	NAME=$(pick_file "$FMT")
+	if [ -z "$NAME" ] && [ "$FORMAT" = auto ] && [ "$FMT" != tar ]; then
+		NAME=$(pick_file tar)
+		[ -n "$NAME" ] && { warn "пакета $FMT для $ARCH в выпуске нет — ставлю из архива tar.gz"; FMT=tar; }
+	fi
+	[ -n "$NAME" ] || die "для процессора $ARCH в выпуске $TAG сборки нет ($(ext_of "$FMT")) — скорее всего, она ещё в разработке"
+	EXPECT=$(awk -v f="$NAME" '{ n = $2; sub(/^\*/, "", n) } n == f { print $1; exit }' "$WORK/SHA256SUMS")
+	say "Загрузка ${NAME}…"
+	PKG="$WORK/$NAME"
+	download "$NAME" "$PKG" "$FMT" 20 ||
+		die "не удалось скачать $NAME (или файл приходил повреждённым). Варианты: --proxy, --mirror, --local"
+	EXPECT=""
+	say "Скачано с $(src_name "$SRC"), контрольная сумма совпала."
+fi
+
+# --- пробный запуск и размер ------------------------------------------------------------------------------------
+
+# Программу из пакета — в /tmp и запустить «bloom version»: не тот процессор или битый файл видно до установки.
+# Заодно берём restore.sh новой версии — на случай отката.
+X="$WORK/x"
+NEW_KB=""
+extract_new() {  # $1 — путь внутри пакета
+	mkdir -p "$X"
+	case "$FMT" in
+		tar) gzip -dc "$PKG" | tar -xf - -C "$X" "$1" ;;
+		ipk) tar -xzOf "$PKG" ./data.tar.gz | tar -xzf - -C "$X" "./$1" ;;
+		apk) [ -e "$X/$1" ] || apk extract --allow-untrusted --no-chown --destination "$X" "$PKG" ;;
+	esac >> "$LOG" 2>&1
+}
+SKIP_SMOKE=0
+[ -n "$LOCAL" ] && [ -n "$ARCH_OPT" ] && [ "$ARCH_OPT" != "$DETECTED" ] && SKIP_SMOKE=1
+if [ "$SMOKE" = 1 ] && [ "$SKIP_SMOKE" = 0 ]; then
+	extract_new usr/bin/bloom || die "не удалось распаковать $(basename "$PKG") — файл повреждён"
+	[ "$FMT" = apk ] && NEW_KB=$(du -sk "$X" | awk '{ print $1 }')
+	NEW_VERSION=$("$X/usr/bin/bloom" version 2>> "$LOG")
+	case "$NEW_VERSION" in
+		bloom\ *) say "Пробный запуск: $NEW_VERSION" ;;
+		*) die "программа из $(basename "$PKG") не запускается на этом роутере ($CPU) — сборка не для этого процессора или файл повреждён" ;;
+	esac
+	extract_new usr/share/bloom/restore.sh && cp "$X/usr/share/bloom/restore.sh" "$WORK/restore.sh"
+	rm -rf "$X"
+elif [ "$SKIP_SMOKE" = 1 ]; then
+	warn "сборка $ARCH на роутере ${DETECTED:-$CPU} — пробный запуск пропускаю"
+fi
+
+# Сколько займёт во флеш-памяти.
+case "$FMT" in
+	tar) NEW_KB=$(gzip -dc "$PKG" 2>/dev/null | tar -tvf - 2>/dev/null | awk '{ s += $3 } END { print int(s / 1024) + 1 }') ;;
+	ipk) NEW_KB=$(tar -xzOf "$PKG" ./control.tar.gz 2>/dev/null | tar -xzOf - ./control 2>/dev/null |
+		awk '/^Installed-Size:/ { print int($2 / 1024) + 1 }') ;;
+esac
+[ -n "$NEW_KB" ] || NEW_KB=$(( $(du -k "$PKG" | awk '{ print $1 }') * 23 / 10 ))
+NEED_KB=$((NEW_KB + 1024))
+FLASH_FREE=$(free_kb "$FLASH")
+RM_OLD_BIN=0
+if [ "$FLASH_FREE" -lt "$NEED_KB" ]; then
+	[ $((FLASH_FREE + OLD_KB)) -ge "$NEED_KB" ] ||
+		die "мало места во флеш-памяти: свободно $((FLASH_FREE / 1024)) МБ, нужно $((NEED_KB / 1024)) МБ"
+	RM_OLD_BIN=1  # места хватит, если сначала убрать старую программу
+fi
+
+# --- что сейчас стоит -------------------------------------------------------------------------------------------
+
+INSTALLED=none
+if [ "$PLATFORM" = entware ]; then
+	{ [ -e "$BIN" ] || [ -e "$INIT" ]; } && INSTALLED=entware
+elif pm_has bloom; then
+	INSTALLED=$PM
+elif [ -e /usr/bin/bloom ] || [ -e /etc/init.d/bloom ]; then
+	INSTALLED=files  # из архива или вернул sysupgrade: файлы есть, а в базе пакетов нет
+fi
+WAS_ENABLED=0
+[ "$PLATFORM" = openwrt ] && [ -f /etc/init.d/bloom ] && /etc/init.d/bloom enabled 2>/dev/null && WAS_ENABLED=1
+
+# Модули ядра для перехвата (TPROXY): в стандартных образах OpenWrt их нет. Уже стоят — интернет не нужен.
+# На Entware модули даёт прошивка (проверены выше), а из Entware нужны iptables и ipset — если их ещё нигде нет
+# (программа ищет их в /opt/sbin, /usr/sbin, /sbin), и ip с поддержкой правил маршрутизации.
+KMODS=""
+DEPS=""
+if [ "$PLATFORM" = openwrt ]; then
+	has_kmod nft_tproxy || KMODS="$KMODS kmod-nft-tproxy"
+	has_kmod nft_socket || KMODS="$KMODS kmod-nft-socket"
+elif ! command -v nft >/dev/null 2>&1; then
+	found() { for d in /opt/sbin /usr/sbin /sbin /usr/bin /bin; do [ -x "$d/$1" ] && return 0; done; return 1; }
+	found iptables || found iptables-legacy || DEPS="$DEPS iptables"
+	found ipset || DEPS="$DEPS ipset"
+	ip rule list >/dev/null 2>&1 || DEPS="$DEPS ip-full"
+fi
+# Журнал службы — в системный (на Keenetic: «Диагностика → Журнал»): нужен logger, без него — файл в /opt/var/log.
+SOFT_DEPS=""
+# (logger не нужен: журнал службы на Entware — файл /opt/var/log/bloom.log.)
+
+if [ "$DRY" = 1 ]; then
+	say ""
+	say "Проверка (--dry-run) прошла, ничего не изменено. Что было бы сделано:"
+	[ -n "$KMODS" ] && say "  - поставить модули ядра:$KMODS"
+	[ -n "$DEPS$SOFT_DEPS" ] && say "  - поставить из Entware:$DEPS${SOFT_DEPS:+ $SOFT_DEPS}"
+	case "$INSTALLED" in
+		apk|opkg) say "  - обновить Bloom (сейчас стоит пакетом $INSTALLED)" ;;
+		files) say "  - заменить прежнюю установку из архива пакетом (настройки сохранятся)" ;;
+		entware) say "  - обновить Bloom в /opt (настройки в $DATA сохранятся)" ;;
+		none) say "  - поставить Bloom" ;;
+	esac
+	say "  - файл: $(basename "$PKG"), формат $FMT, займёт ~$((NEW_KB / 1024)) МБ (свободно $((FLASH_FREE / 1024)) МБ)"
+	if [ "$PLATFORM" = entware ]; then
+		say "  - программа: $BIN, служба: $INIT (запуск при загрузке — rc.unslung), хук Keenetic: /opt/etc/ndm/netfilter.d/90-bloom.sh"
+	fi
+	say "  - включить автозапуск и запустить службу"
+	exit 0
+fi
+
+# --- установка: с этого места система меняется ------------------------------------------------------------------
+
+if [ -n "$KMODS" ]; then
+	say "Модули ядра для перехвата трафика:${KMODS}…"
+	# shellcheck disable=SC2086
+	if [ -z "$PM" ]; then
+		warn "нет менеджера пакетов — поставьте$KMODS сами, иначе перехват не заработает"
+	elif ! { pm_update && pm_add $KMODS; }; then
+		warn "не удалось поставить$KMODS (нет доступа к репозиторию OpenWrt?). Bloom встанет, но перехват
+  заработает только после них: $(pm_hint "${KMODS# }") && /etc/init.d/bloom restart"
+	fi
+fi
+
+# Неудача после того, как старую версию остановили: вернуть обычный интернет и объяснить.
+fail() {
+	net_restore
+	die "$1. Интернет на роутере работает напрямую (VPN выключен). Попробуйте ещё раз${2:+ или $2}"
+}
+
+# --- проверка новой версии и откат ------------------------------------------------------------------------------
+
+service_running() {
+	if [ "$PLATFORM" = entware ]; then [ "$("$INIT" status 2>/dev/null)" = running ]
+	else /etc/init.d/bloom running >/dev/null 2>&1; fi
+}
+service_start() {
+	# Запуски установщиком — не «падения по кругу»: без этого возвращённая версия поднялась бы в безопасном режиме.
+	rm -f /tmp/bloom-starts
+	if [ "$PLATFORM" = entware ]; then "$INIT" start >> "$LOG" 2>&1; else /etc/init.d/bloom start >> "$LOG" 2>&1; fi
+}
+service_stop() {
+	[ -x "$INIT" ] && "$INIT" stop >> "$LOG" 2>&1  # перехват с Kill Switch при этом остаётся (bloom park)
+}
+# Панель слушает порт 8090 (1F9A) — для версий без «bloom health».
+panel_listens() { awk 'FNR > 1 && $4 == "0A" && $2 ~ /:1F9A$/ { f = 1 } END { exit !f }' /proc/net/tcp /proc/net/tcp6 2>/dev/null; }
+
+# Служба поднялась: «bloom health» установленной программы (служба из этого файла запущена, панель открывается;
+# с --vpn — и интернет через VPN есть). У версий без этой команды — проверка попроще. $1 — сколько секунд ждать.
+# Причина неудачи — в HEALTH_REASON.
+health_ok() {
+	case "$("$BIN" version 2>/dev/null)" in
+		bloom\ *) ;;
+		*) HEALTH_REASON="программа не запускается"; return 1 ;;
+	esac
+	# shellcheck disable=SC2086
+	out=$("$BIN" health --wait "$1" ${2:-} 2>&1)
+	rc=$?
+	log "bloom health --wait $1 ${2:-}: $rc $out"
+	case "$rc" in
+		0) return 0 ;;
+		1) HEALTH_REASON=$(printf '%s\n' "$out" | tail -n 1); [ -n "$HEALTH_REASON" ] || HEALTH_REASON="служба не отвечает"; return 1 ;;
+	esac
+	# Нет команды health (прежние версии): служба запущена и панель слушает. Интернет через VPN так не проверить.
+	[ -n "${2:-}" ] && return 0
+	n=0
+	while [ "$n" -lt "$1" ]; do
+		service_running && panel_listens && return 0
+		sleep 2
+		n=$((n + 2))
+	done
+	if service_running; then HEALTH_REASON="панель не открывается"; else HEALTH_REASON="служба не запущена"; fi
+	return 1
+}
+
+# Обновление поверх установленной версии: её программа — в сторонке, пока новая не поднимется (откат). VPN работал
+# (служба запущена, VPN включён, сторож недавно отметил «интернет через VPN есть») — новая версия должна его поднять.
+PREV=""
+PREV_VERSION=""
+VPN_WAS_OK=0
+# На Entware — сначала на накопителе: /tmp у Keenetic — оперативная память, её мало.
+if [ "$PLATFORM" = entware ]; then PREV_DIRS="/opt/tmp /tmp"; else PREV_DIRS=/tmp; fi
+if [ "$INSTALLED" != none ] && [ -x "$BIN" ]; then
+	PREV_VERSION=$("$BIN" version 2>/dev/null)
+	case "$PREV_VERSION" in bloom\ *) ;; *) PREV_VERSION="" ;; esac
+	if service_running && grep -qs '"wantOn"[[:space:]]*:[[:space:]]*true' "$DATA/selection.json" &&
+		[ -n "$(find /tmp/bloom-healthy -mmin -5 2>/dev/null)" ]; then
+		VPN_WAS_OK=1
+	fi
+	for dir in $PREV_DIRS; do rm -f "$dir/bloom.prev"; done
+	if [ -z "$PREV_VERSION" ]; then
+		log "прежняя программа не запускается — откатывать не на что"
+	else
+		for dir in $PREV_DIRS; do
+			[ "$(free_kb "$dir")" -ge $((OLD_KB + 4096)) ] || continue
+			cp "$BIN" "$dir/bloom.prev" 2>> "$LOG" && { PREV="$dir/bloom.prev"; break; }
+			rm -f "$dir/bloom.prev"
+		done
+		[ -n "$PREV" ] || log "мало места для копии прежней версии ($PREV_DIRS) — без отката"
+	fi
+	log "откат: ${PREV:-нет} ($PREV_VERSION), VPN работал: $VPN_WAS_OK"
+fi
+rm -f /tmp/bloom-healthy  # отметку сторожа должна поставить уже новая версия
+
+# Новая версия не поднялась: вернуть прежнюю программу (обновление) или обычный интернет (новая установка).
+rollback() {  # $1 — причина
+	if [ -z "$PREV" ]; then
+		[ "$INSTALLED" = none ] && fail "служба Bloom не запустилась ($1; $LOG_HINT)"
+		fail "новая версия не запустилась ($1; $LOG_HINT), а копии прежней нет"
+	fi
+	say "Новая версия не запустилась ($1) — возвращаю прежнюю…"
+	service_stop
+	{ cp "$PREV" "$BIN.new" && chmod 755 "$BIN.new" && mv -f "$BIN.new" "$BIN"; } >> "$LOG" 2>&1 ||
+		{ rm -f "$BIN.new" "$BIN"; cp "$PREV" "$BIN" && chmod 755 "$BIN"; } >> "$LOG" 2>&1
+	service_start
+	old=$(printf '%s' "$PREV_VERSION" | awk '{ print $2 }')
+	if ! health_ok 60; then
+		rm -f "$PREV"
+		fail "новая версия не запустилась ($1), а прежняя $old после возврата — тоже ($HEALTH_REASON; $LOG_HINT)"
+	fi
+	rm -f "$PREV"
+	case "$FMT" in
+		apk|ipk) note="менеджер пакетов считает установленной новую версию, работает прежняя программа" ;;
+		*) note="остальные файлы Bloom — от новой версии, программа — прежняя" ;;
+	esac
+	die "новая версия не запустилась ($1) — вернул прошлую $old, она работает.
+  ($note.) Повторите установку позже или поставьте прежнюю: sh install.sh --version v$old"
+}
+verify_new() {
+	health_ok 60 || rollback "$HEALTH_REASON"
+	if [ "$VPN_WAS_OK" = 1 ]; then
+		say "Проверяю интернет через VPN (до 2 минут)…"
+		health_ok 120 --vpn || rollback "$HEALTH_REASON"
+	fi
+	rm -f "$PREV"
+}
+
+# Entware: зависимости, файлы в /opt, служба S99bloom и хук Keenetic.
+lan_ip_entware() {
+	for i in $(echo "${BLOOM_LAN:-br0 br-lan}" | tr ',' ' '); do
+		a=$(ip -4 -o addr show dev "$i" 2>/dev/null | awk '{ print $4; exit }' | cut -d/ -f1)
+		[ -n "$a" ] && { echo "$a"; return; }
+	done
+	echo 192.168.1.1
+}
+entware_copy() {
+	E="$X/usr/share/bloom/entware"
+	mkdir -p /opt/sbin "$SHARE" /opt/etc/init.d /opt/etc/ndm/netfilter.d "$DATA" /opt/var/run /opt/var/log || return 1
+	cp "$X/usr/bin/bloom" "$BIN.new" && chmod 755 "$BIN.new" && mv -f "$BIN.new" "$BIN" || return 1
+	for f in geoip.dat geosite.dat arch restore.sh uninstall.sh; do
+		[ -f "$X/usr/share/bloom/$f" ] || continue
+		cp "$X/usr/share/bloom/$f" "$SHARE/$f" || return 1
+	done
+	cp "$E/S99bloom" "$INIT" && chmod 755 "$INIT" || return 1
+	cp "$E/netfilter.sh" /opt/etc/ndm/netfilter.d/90-bloom.sh && chmod 755 /opt/etc/ndm/netfilter.d/90-bloom.sh || return 1
+	cp "$E/bloom-off" /opt/sbin/bloom-off && chmod 755 /opt/sbin/bloom-off || return 1
+	chmod 700 "$DATA"
+}
+if [ "$PLATFORM" = entware ]; then
+	if [ -n "$DEPS" ]; then
+		say "Ставлю из Entware:${DEPS}…"
+		# Сервер Entware временами отвечает ошибкой (503) — ещё две попытки.
+		try=1
+		# shellcheck disable=SC2086
+		until { pm_update && pm_add $DEPS; }; do
+			[ "$try" -ge 3 ] && die "не удалось поставить$DEPS из Entware (журнал: $LOG). Вручную: opkg update && opkg install$DEPS"
+			try=$((try + 1))
+			log "Entware: попытка $try"
+			sleep 5
+		done
+	fi
+	if [ -n "$SOFT_DEPS" ]; then
+		[ -n "$DEPS" ] || pm_update
+		pm_add $SOFT_DEPS || log "logger не поставился — журнал службы будет в /opt/var/log/bloom.log"
+	fi
+	say "Установка…"
+	service_stop
+	X="$WORK/x"
+	rm -rf "$X" && mkdir -p "$X"
+	{ gzip -dc "$PKG" | tar -xf - -C "$X"; } >> "$LOG" 2>&1 && [ -s "$X/usr/bin/bloom" ] ||
+		fail "не удалось распаковать архив (мало места на накопителе?)"
+	[ "$RM_OLD_BIN" = 1 ] && rm -f "$BIN"
+	entware_copy >> "$LOG" 2>&1 || fail "не удалось записать файлы в /opt (мало места на накопителе?)"
+	rm -rf "$X"
+	[ -n "$LOCAL" ] || rm -f "$PKG"
+	if grep -qs '^ENABLED=no' "$DATA/service.conf"; then
+		warn "служба выключена (ENABLED=no в $DATA/service.conf) — не запускаю"
+	else
+		service_start
+		verify_new
+	fi
+	rm -f "$PREV"
+	VERSION_NOW=$("$BIN" version 2>/dev/null)
+	[ -n "$VERSION_NOW" ] || fail "программа не запускается"
+	say ""
+	say "Готово: $VERSION_NOW (Entware, $BIN)"
+	say "Панель Bloom: http://$(lan_ip_entware):8090"
+	if [ ! -s "$DATA/panel-password" ]; then
+		say ""
+		say "ВАЖНО: задайте свой пароль панели:"
+		say "  bloom passwd"
+		say "Без него вход в панель — по паролю root Entware (на Keenetic по умолчанию — общеизвестный «keenetic»),"
+		say "а если его нет — панель открыта всем в домашней сети."
+		say ""
+	fi
+	say "Аварийно вернуть обычный интернет: bloom-off"
+	say "Остановить / запустить: $INIT stop | start"
+	say "Удалить: sh $SHARE/uninstall.sh"
+	exit 0
+fi
 
 say "Установка…"
-[ -x /etc/init.d/bloom ] && /etc/init.d/bloom stop >/dev/null 2>&1 || true
-tar -xzf "$PKG" -C /
-[ -z "$1" ] && rm -f "$PKG"
-/etc/init.d/bloom enable
-/etc/init.d/bloom start
-rm -f /tmp/luci-indexcache* /tmp/luci-modulecache/* 2>/dev/null || true
+service_stop
+
+# Файлы прежней установки не из пакета (архив или возвращённые sysupgrade): менеджер пакетов не стал бы их
+# перезаписывать (opkg — отказ, apk — копии .apk-new). Убираем, настройки в /etc/bloom не трогаем.
+remove_loose_files() {
+	[ -f /etc/init.d/bloom ] && /etc/init.d/bloom disable >/dev/null 2>&1
+	rm -f /usr/bin/bloom /usr/sbin/bloom-off /etc/init.d/bloom /etc/hotplug.d/iface/90-bloom \
+		/etc/uci-defaults/99-bloom /lib/upgrade/keep.d/bloom \
+		/usr/share/luci/menu.d/luci-app-bloom.json /usr/share/rpcd/acl.d/luci-app-bloom.json
+	rm -rf /usr/share/bloom /www/luci-static/resources/view/bloom
+}
+
+# Удалить пакет, не выключая VPN в настройках (это сделал бы его prerm: restore.sh ставит wantOn=false).
+pm_remove_keep_settings() {
+	cp /etc/bloom/selection.json "$WORK/selection.json" 2>/dev/null
+	case "$INSTALLED" in apk) apk del bloom >> "$LOG" 2>&1 ;; opkg) opkg remove bloom >> "$LOG" 2>&1 ;; esac
+	[ -f "$WORK/selection.json" ] && cp "$WORK/selection.json" /etc/bloom/selection.json
+	INSTALLED=none
+}
+
+case "$FMT" in
+	apk|ipk)
+		[ "$INSTALLED" = files ] && remove_loose_files
+		[ "$RM_OLD_BIN" = 1 ] && rm -f /usr/bin/bloom
+		# Пакет числится, но файлы повреждены или удалены: та же версия у apk — «ничего не делать», поэтому сначала
+		# удаляем пакет (ремонт). У opkg та же версия переставляется всегда — см. ниже.
+		if [ "$INSTALLED" = apk ]; then
+			for f in /usr/bin/bloom /etc/init.d/bloom /usr/share/bloom/restore.sh; do
+				[ -s "$f" ] || { log "нет $f — переустанавливаю пакет начисто"; pm_remove_keep_settings; break; }
+			done
+		fi
+		if [ "$FMT" = apk ]; then
+			# Без сети и списков пакетов: зависимостей у пакета нет. Подписи нет — --allow-untrusted.
+			apk add --allow-untrusted --no-network "$PKG" >> "$LOG" 2>&1 ||
+				fail "apk не смог поставить пакет" "--format tar"
+		else
+			# Та же версия: opkg --force-reinstall удаляет пакет целиком (его prerm выключил бы VPN), поэтому удаляем
+			# сами, сохранив настройки, и ставим заново. Более старая версия (--version) — откат разрешён.
+			if [ "$INSTALLED" = opkg ]; then
+				old_ver=$(opkg status bloom 2>/dev/null | awk '/^Version:/ { print $2 }')
+				new_ver=$(tar -xzOf "$PKG" ./control.tar.gz 2>/dev/null | tar -xzOf - ./control 2>/dev/null |
+					awk '/^Version:/ { print $2 }')
+				[ -n "$old_ver" ] && [ "$old_ver" = "$new_ver" ] && pm_remove_keep_settings
+			fi
+			opkg install --force-downgrade --force-overwrite "$PKG" >> "$LOG" 2>&1 ||
+				fail "opkg не смог поставить пакет" "--format tar"
+		fi ;;
+	tar)
+		# Переход с пакета на архив.
+		[ "$INSTALLED" = apk ] || [ "$INSTALLED" = opkg ] && pm_remove_keep_settings
+		[ "$RM_OLD_BIN" = 1 ] && rm -f /usr/bin/bloom
+		tar -xzf "$PKG" -C / >> "$LOG" 2>&1 || fail "не удалось распаковать архив (мало места?)"
+		rm -rf /usr/share/bloom/entware  # служба и хук для Entware — OpenWrt они не нужны
+		mkdir -p /etc/bloom
+		echo "$(. /etc/openwrt_release; echo "$DISTRIB_REVISION") $(uname -r)" > /etc/bloom/.firmware
+		rm -f /tmp/luci-indexcache* /tmp/luci-modulecache/* 2>/dev/null
+		/etc/init.d/rpcd reload >/dev/null 2>&1 ;;
+esac
+[ -n "$LOCAL" ] || rm -f "$PKG"
+
+# Установка — явное желание пользоваться: автозапуск включён, служба запущена.
+/etc/init.d/bloom enable >> "$LOG" 2>&1
+service_start
+verify_new
+VERSION_NOW=$(/usr/bin/bloom version 2>/dev/null)
+[ -n "$VERSION_NOW" ] || fail "программа не запускается (logread -e bloom)"
+[ "$WAS_ENABLED" = 0 ] && [ "$INSTALLED" != none ] && log "автозапуск был выключен — включил заново"
 
 LAN_IP=$(uci -q get network.lan.ipaddr | cut -d/ -f1)
 say ""
-say "Готово: $(/usr/bin/bloom version)"
+say "Готово: $VERSION_NOW ($(case "$FMT" in apk) echo "пакет apk" ;; ipk) echo "пакет ipk" ;; *) echo "из архива" ;; esac))"
 say "Панель Bloom: http://${LAN_IP:-192.168.1.1}:8090 (вход — пароль root роутера)"
+say "Аварийно вернуть обычный интернет: bloom-off"
 say "Удалить: sh /usr/share/bloom/uninstall.sh"
+exit 0

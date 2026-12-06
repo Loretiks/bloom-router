@@ -81,7 +81,7 @@ on emulated CPUs, not on real routers. If you try one, please tell us how it wen
 [Issues](https://github.com/Loretiks/bloom-router/issues).
 
 The installer picks the build itself and refuses unsupported CPUs (MIPS64, 32-bit x86, ARMv5/v6, ARM without VFPv3)
-without changing anything. Keenetic and Netcraze with stock firmware are in development (via Entware).
+without changing anything. Keenetic and Netcraze with stock firmware: beta, via Entware — [see below](#keenetic-and-netcraze-beta).
 
 ## Install
 
@@ -117,8 +117,10 @@ Then open **http://192.168.1.1:8090** (or LuCI → Services → Bloom), sign in 
 (**Add VPN** on a computer), paste your subscription link and turn the VPN on. Pick a server or **auto-select** in the
 server list.
 
-**Update:** run the same command — settings are kept and the VPN comes back on if it was on. Bloom is a regular
-package (`apk info bloom` / `opkg status bloom`), but it is not in the OpenWrt feeds, so only the installer updates it.
+**Update:** run the same command — settings are kept and the VPN comes back on if it was on. Afterwards the installer
+checks that the new version is up (service, panel, and internet through the VPN if it worked before the update) and
+puts the previous program back if it isn't. Bloom is a regular package (`apk info bloom` / `opkg status bloom`), but it
+is not in the OpenWrt feeds, so only the installer updates it.
 
 **Remove:** `sh /usr/share/bloom/uninstall.sh` — settings stay in `/etc/bloom` with a copy in
 `/etc/bloom-backup-<date>`; add `--purge` to delete them. `apk del bloom` / `opkg remove bloom` work too. The router is
@@ -131,6 +133,27 @@ reboot), stops the service, removes traffic interception and restores normal DNS
 the VPN comes back after the reboot. The kernel modules are re-downloaded automatically within minutes (internet
 needed). Run the install command again to re-register the package in the new firmware's package list. For server-built
 images (Attended Sysupgrade, `owut`), leave `bloom` out of the package list: it is not in the OpenWrt feeds.
+
+## Keenetic and Netcraze (beta)
+
+On stock Keenetic / Netcraze firmware Bloom installs into Entware (the package system on a USB drive); the panel and
+everything else work as on OpenWrt. **Beta:** tested in an emulator set up like Keenetic on ARM64, not yet on real
+Keenetic hardware; the MIPS builds (most Keenetic models) install but haven't been tested under Entware yet.
+
+You need Entware on a USB drive (Keenetic's official guide), the **"Open packages support"** and **"Netfilter subsystem
+kernel modules"** components, and an Entware architecture of `aarch64`, `mipsel` or `mips` (`opkg print-architecture`).
+Over SSH into Entware (usually `ssh root@192.168.1.1 -p 222`):
+
+```sh
+opkg update && opkg install curl
+curl -fsSLo /tmp/install.sh https://github.com/Loretiks/bloom-router/releases/latest/download/install.sh
+sh /tmp/install.sh
+bloom passwd
+```
+
+Set a panel password with `bloom passwd`. Files: program `/opt/sbin/bloom`, service `/opt/etc/init.d/S99bloom`,
+settings `/opt/etc/bloom/` (`service.conf`: `BLOOM_LAN=br0,br1` to include the guest segment), log
+`/opt/var/log/bloom.log`. Remove: `sh /opt/share/bloom/uninstall.sh [--purge]`.
 
 ## Commands and files
 
