@@ -11,7 +11,7 @@
 
 <p align="center">
   <a href="README.md">Русский</a> ·
-  <a href="https://github.com/Loretiks/bloom-router/releases/latest">Latest release</a>
+  <a href="https://github.com/Loretiks/bloom-router/releases">Releases</a>
 </p>
 
 <p align="center">
@@ -24,6 +24,12 @@
   <img src="docs/screenshots/devices.png" width="180" alt="">
   <br><sub>On a phone the panel looks like the Bloom app; on a computer it uses the full width of the screen.</sub>
 </p>
+
+> [!NOTE]
+> **Public test — v0.1.0-beta.1.** Everything was tested in a router emulator; these are the first installs on real
+> routers. Back up the router
+> settings first and keep `bloom-off` in mind — it restores plain internet. Please report results in
+> [Issues](https://github.com/Loretiks/bloom-router/issues), ideally with the report from Diagnostics.
 
 ## Features
 
@@ -88,7 +94,7 @@ without changing anything. Keenetic and Netcraze with stock firmware: beta, via 
 Connect to the router (`ssh root@192.168.1.1`) and run:
 
 ```sh
-wget -O /tmp/install.sh https://github.com/Loretiks/bloom-router/releases/latest/download/install.sh && sh /tmp/install.sh
+wget -O /tmp/install.sh https://github.com/Loretiks/bloom-router/releases/download/v0.1.0-beta.1/install.sh && sh /tmp/install.sh
 ```
 
 If github.com is blocked from the router, fetch the installer from jsDelivr instead — it then uses mirrors on its own:
@@ -110,7 +116,7 @@ Flags (`sh /tmp/install.sh --help`): `-y`, `--dry-run`, `--version v1.0.0`, `--f
 
 Offline: download `install.sh`, `SHA256SUMS` and `bloom-<cpu>-<version>.apk` (or `.ipk` / `.tar.gz`; `<cpu>` is
 `aarch64`, `x86_64`, `armv7`, `mipsel`, `mips` or `riscv64`) from the
-[latest release](https://github.com/Loretiks/bloom-router/releases/latest), copy them to `/tmp` on the router and run
+[latest release](https://github.com/Loretiks/bloom-router/releases/tag/v0.1.0-beta.1), copy them to `/tmp` on the router and run
 `sh /tmp/install.sh --local /tmp/bloom-aarch64-1.0.0.apk`.
 
 Then open **http://192.168.1.1:8090** (or LuCI → Services → Bloom), sign in with the router password, press **+**
@@ -146,7 +152,7 @@ Over SSH into Entware (usually `ssh root@192.168.1.1 -p 222`):
 
 ```sh
 opkg update && opkg install curl
-curl -fsSLo /tmp/install.sh https://github.com/Loretiks/bloom-router/releases/latest/download/install.sh
+curl -fsSLo /tmp/install.sh https://github.com/Loretiks/bloom-router/releases/download/v0.1.0-beta.1/install.sh
 sh /tmp/install.sh
 bloom passwd
 ```
@@ -187,7 +193,7 @@ and is never sent anywhere by itself.
 
 ## License
 
-- The VPN core is [xray-rust](https://github.com/Loretiks/xray-rust) (MPL-2.0); its source, including all router
+- The VPN core is [xray-rust](https://github.com/Loretiks/xray-rust/tree/openwrt-tproxy) (MPL-2.0); its source, including all router
   changes, is in that fork.
 - Geo databases are trimmed files from
   [runetfreedom/russia-v2ray-rules-dat](https://github.com/runetfreedom/russia-v2ray-rules-dat) (GPL-3.0).

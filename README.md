@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/Loretiks/bloom-router/releases/latest"><img src="https://img.shields.io/github/v/release/Loretiks/bloom-router?label=%D0%B2%D0%B5%D1%80%D1%81%D0%B8%D1%8F&color=147684" alt="версия"></a>
+  <a href="https://github.com/Loretiks/bloom-router/releases"><img src="https://img.shields.io/github/v/release/Loretiks/bloom-router?include_prereleases&label=%D0%B2%D0%B5%D1%80%D1%81%D0%B8%D1%8F&color=147684" alt="версия"></a>
   <img src="https://img.shields.io/badge/OpenWrt-22.03%2B-00B5E2" alt="OpenWrt 22.03+">
   <img src="https://img.shields.io/badge/%D0%BF%D1%80%D0%BE%D1%86%D0%B5%D1%81%D1%81%D0%BE%D1%80-ARM64%20%C2%B7%20x86__64%20%C2%B7%20ARMv7%20%C2%B7%20MIPS-555" alt="ARM64 · x86_64 · ARMv7 · MIPS">
   <a href="README.en.md"><img src="https://img.shields.io/badge/lang-English-lightgrey" alt="English"></a>
@@ -27,6 +27,12 @@
   <img src="docs/screenshots/home-dark.png" width="180" alt="Тёмная тема">
   <br><sub>На телефоне панель выглядит как приложение Bloom, на компьютере — как настройки роутера, во всю ширину экрана.</sub>
 </p>
+
+> [!NOTE]
+> **Открытый тест — v0.1.0-beta.1.** Всё проверено в эмуляторе роутера; на настоящих роутерах это первые
+> установки. Перед установкой сохраните настройки роутера (LuCI → Система → Резервное копирование) и держите под
+> рукой команду `bloom-off` — она возвращает обычный интернет. Что получилось и что нет — пишите в
+> [Issues](https://github.com/Loretiks/bloom-router/issues), лучше с отчётом из «Диагностики».
 
 ---
 
@@ -169,7 +175,7 @@ ssh root@192.168.1.1
 Скопируйте и выполните на роутере:
 
 ```sh
-wget -O /tmp/install.sh https://github.com/Loretiks/bloom-router/releases/latest/download/install.sh && sh /tmp/install.sh
+wget -O /tmp/install.sh https://github.com/Loretiks/bloom-router/releases/download/v0.1.0-beta.1/install.sh && sh /tmp/install.sh
 ```
 
 Если github.com с роутера не открывается, возьмите установщик с jsDelivr — дальше он сам пойдёт через зеркала:
@@ -232,7 +238,7 @@ sh /tmp/install.sh --help
 **Прокси.** `sh /tmp/install.sh --proxy http://192.168.1.10:3128` — например, прокси на компьютере в той же сети.
 Для `socks5h://` нужен `curl` (`apk add curl` или `opkg install curl`).
 
-**С компьютера.** Скачайте из [последнего выпуска](https://github.com/Loretiks/bloom-router/releases/latest)
+**С компьютера.** Скачайте из [последнего выпуска](https://github.com/Loretiks/bloom-router/releases/tag/v0.1.0-beta.1)
 `install.sh`, `SHA256SUMS` и пакет для вашего процессора и прошивки:
 
 | Прошивка | Файл |
@@ -324,7 +330,7 @@ sh /usr/share/bloom/uninstall.sh --purge    # удалить вместе с н�
 
 ```sh
 opkg update && opkg install curl
-curl -fsSLo /tmp/install.sh https://github.com/Loretiks/bloom-router/releases/latest/download/install.sh
+curl -fsSLo /tmp/install.sh https://github.com/Loretiks/bloom-router/releases/download/v0.1.0-beta.1/install.sh
 sh /tmp/install.sh
 bloom passwd
 ```
@@ -538,7 +544,7 @@ uci set system.ntp.enabled=1; uci commit system; /etc/init.d/sysntpd restart
 
 ## Лицензии
 
-- **Ядро VPN** — [xray-rust](https://github.com/Loretiks/xray-rust) (MPL-2.0). Исходный код ядра со всеми
+- **Ядро VPN** — [xray-rust](https://github.com/Loretiks/xray-rust/tree/openwrt-tproxy) (MPL-2.0). Исходный код ядра со всеми
   изменениями для роутеров — в этом репозитории-форке.
 - **Гео-базы** для «Сайтов без VPN» — сокращённые файлы из
   [runetfreedom/russia-v2ray-rules-dat](https://github.com/runetfreedom/russia-v2ray-rules-dat) (GPL-3.0); полные
