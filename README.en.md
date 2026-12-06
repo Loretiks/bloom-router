@@ -15,28 +15,73 @@
 </p>
 
 <p align="center">
-  <img src="docs/screenshots/home.png" width="200" alt="">&nbsp;
-  <img src="docs/screenshots/servers.png" width="200" alt="">&nbsp;
-  <img src="docs/screenshots/devices.png" width="200" alt="">
+  <img src="docs/screenshots/desktop-servers.png" width="820" alt="The Bloom panel on a computer: server list">
+</p>
+
+<p align="center">
+  <img src="docs/screenshots/home.png" width="180" alt="">&nbsp;
+  <img src="docs/screenshots/servers.png" width="180" alt="">&nbsp;
+  <img src="docs/screenshots/devices.png" width="180" alt="">
+  <br><sub>On a phone the panel looks like the Bloom app; on a computer it uses the full width of the screen.</sub>
 </p>
 
 ## Features
 
+**VPN services**
 - Any VPN provider's subscription link, or single `vless://`, `vmess://`, `trojan://`, `ss://`, `hysteria2://`,
   WireGuard links and Xray JSON configs. Several subscriptions, expiry and data left, provider messages.
-- Server picker with ping, favourites and **auto-select** with failover. Subscriptions refresh on a schedule.
-- Per-device mode: through the VPN or direct (by MAC). Sites that bypass the VPN, with your own rules.
-- **Kill Switch**, DNS through the VPN, IPv6 and QUIC blocking, anti-censorship (fragment, noise, mux),
-  SOCKS5 proxy for the LAN.
-- Live speed and traffic, exit IP, "What works" service check, encrypted settings backup.
-- Light and dark theme, English and Russian.
+- Server picker with ping, favourites and hidden servers.
+- **Auto-select:** traffic stays on the fastest live server of the subscription and moves to a backup when a server
+  goes down.
+- Subscriptions refresh on a schedule; if the subscription link can't be reached directly, through the VPN.
+
+**What goes through the VPN**
+- **Devices:** each device is "through VPN" or "direct" (by MAC); new devices get the default mode.
+- **Sites without VPN:** ready profiles ("Russia direct", "Russia direct, no ads", "Only blocked sites through VPN")
+  and your VPN provider's own profile if it sends one, plus your own lists: direct, through VPN, block.
+- **Direct addresses at full speed:** when the decision only depends on the address, that traffic skips the VPN core
+  and uses the router's normal forwarding, hardware offload included.
+- **Kill Switch**, DNS through the VPN, IPv6 and QUIC blocking.
+
+**Reliability**
+- **Self-healing:** every 30 seconds Bloom checks that the internet works through the VPN. If it doesn't, it resets
+  connections, reconnects, refreshes the subscription; if the router itself is offline, it leaves the VPN alone.
+- While the VPN server is down, DNS works as without Bloom, so sites that don't need the VPN keep opening (not with
+  the Kill Switch on).
+- **Safe mode:** if the program keeps crashing on start, it comes up without traffic interception — the internet
+  works and the panel says what happened.
+
+**Convenience**
+- Light and dark theme, English and Russian. Live speed and traffic, exit IP.
+- **Diagnostics:** eight checks (internet, clock, kernel modules, other VPNs on the router, DNS, subscription, VPN,
+  memory) and a one-click support report without subscription links, keys or passwords.
+- "What works" service check, anti-censorship (fragment, noise, mux), SOCKS5 proxy for the LAN, encrypted settings
+  backup.
 
 ## Requirements
 
 - **OpenWrt 22.03 or newer** (23.05, 24.10, 25.12).
-- **ARM64 (aarch64)** or **x86_64** CPU — check with `uname -m`. MIPS routers (e.g. MT7621) are not supported yet.
-- **26 MB** of free flash, **128 MB** of RAM or more, internet access during installation.
-- A router password: the panel uses the router's root password (LuCI → System → Administration).
+- CPU: **ARM64**, **x86_64**, **ARMv7**, **MIPS** or **RISC-V 64** — check with `uname -m`, see the table below.
+- About **24 MB** of free flash (about **17 MB** for the MIPS builds; routers with 16 MB of flash won't fit),
+  **128 MB** of RAM or more, internet access during installation.
+- A router password: the panel uses the router's root password (LuCI → System → Administration), or a separate panel
+  password set with `bloom passwd`.
+
+| CPU | `uname -m` | Examples | Build |
+|---|---|---|---|
+| ARM64 | `aarch64` | MediaTek Filogic (MT7981/MT7986/MT7988), Qualcomm IPQ60xx/IPQ807x, Rockchip, Raspberry Pi 4/5 | `aarch64` — **main** |
+| x86_64 | `x86_64` | mini PCs, virtual machines | `x86_64` — **main** |
+| ARMv7 | `armv7l` | Qualcomm IPQ40xx, Marvell Armada 38x (Linksys WRT3200ACM, Turris Omnia), MediaTek MT7623 | `armv7` — beta |
+| MIPS little endian | `mips` | MediaTek MT7621 with 128 MB flash (Xiaomi Mi Router 3G, Redmi AC2100) | `mipsel` — beta |
+| MIPS big endian | `mips` | Qualcomm Atheros QCA95xx with NAND (GL.iNet GL-AR750S, GL-AR300M) | `mips` — beta |
+| RISC-V 64 | `riscv64` | RISC-V boards (StarFive VisionFive 2) | `riscv64` — beta |
+
+**Beta** builds pass the same checks as the main ones (VPN, LAN traffic interception, DNS, panel), but so far only
+on emulated CPUs, not on real routers. If you try one, please tell us how it went in
+[Issues](https://github.com/Loretiks/bloom-router/issues).
+
+The installer picks the build itself and refuses unsupported CPUs (MIPS64, 32-bit x86, ARMv5/v6, ARM without VFPv3)
+without changing anything. Keenetic and Netcraze with stock firmware are in development (via Entware).
 
 ## Install
 
@@ -46,32 +91,80 @@ Connect to the router (`ssh root@192.168.1.1`) and run:
 wget -O /tmp/install.sh https://github.com/Loretiks/bloom-router/releases/latest/download/install.sh && sh /tmp/install.sh
 ```
 
-The installer checks the firmware, CPU and free space, installs `kmod-nft-tproxy` and `kmod-nft-socket`, downloads
-the build for your CPU, verifies its checksum and starts the service.
+If github.com is blocked from the router, fetch the installer from jsDelivr instead — it then uses mirrors on its own:
 
-Then open **http://192.168.1.1:8090** (or LuCI → Services → Bloom), sign in with the router password, press **+**,
-paste your subscription link and tap the orb.
+```sh
+wget -O /tmp/install.sh https://cdn.jsdelivr.net/gh/Loretiks/bloom-router@main/install.sh && sh /tmp/install.sh
+```
 
-**Update:** run the same command — settings are kept. **Remove:** `sh /usr/share/bloom/uninstall.sh`
-(add `--purge` to delete settings too).
+The installer checks the firmware, CPU, free space, the router clock and conflicting proxies (Podkop, Passwall,
+SSClash…). It then downloads the package for your CPU and OpenWrt version: `.apk` for 25.12+, `.ipk` for
+22.03–24.10, or a `.tar.gz` archive. If github.com is unreachable it tries the mirrors `ghfast.top`, `gh-proxy.com`,
+`gh-proxy.org` and `ghproxy.net`. Every file is checked against `SHA256SUMS`, which comes from github.com when it is
+reachable. The new program is test-run **before** anything on the router changes. After that the installer adds
+`kmod-nft-tproxy` / `kmod-nft-socket` if missing, installs the package with `apk` / `opkg` and starts the service.
+If anything fails, the router is left with plain internet. The log is in `/tmp/bloom-install.log`.
 
-## Files
+Flags (`sh /tmp/install.sh --help`): `-y`, `--dry-run`, `--version v1.0.0`, `--format apk|ipk|tar`, `--arch`,
+`--proxy http://…|socks5h://…` (socks needs `curl`), `--mirror https://…/`, `--local <file>`, `--uninstall [--purge]`.
+
+Offline: download `install.sh`, `SHA256SUMS` and `bloom-<cpu>-<version>.apk` (or `.ipk` / `.tar.gz`; `<cpu>` is
+`aarch64`, `x86_64`, `armv7`, `mipsel`, `mips` or `riscv64`) from the
+[latest release](https://github.com/Loretiks/bloom-router/releases/latest), copy them to `/tmp` on the router and run
+`sh /tmp/install.sh --local /tmp/bloom-aarch64-1.0.0.apk`.
+
+Then open **http://192.168.1.1:8090** (or LuCI → Services → Bloom), sign in with the router password, press **+**
+(**Add VPN** on a computer), paste your subscription link and turn the VPN on. Pick a server or **auto-select** in the
+server list.
+
+**Update:** run the same command — settings are kept and the VPN comes back on if it was on. Bloom is a regular
+package (`apk info bloom` / `opkg status bloom`), but it is not in the OpenWrt feeds, so only the installer updates it.
+
+**Remove:** `sh /usr/share/bloom/uninstall.sh` — settings stay in `/etc/bloom` with a copy in
+`/etc/bloom-backup-<date>`; add `--purge` to delete them. `apk del bloom` / `opkg remove bloom` work too. The router is
+always left with plain internet.
+
+**Lost internet?** Run `bloom-off`. It works even if the program is broken: it turns the VPN off (it stays off after a
+reboot), stops the service, removes traffic interception and restores normal DNS. Turn it back on with `bloom on`.
+
+**Firmware upgrades (sysupgrade):** Bloom survives them. The program, the service and the settings are kept, and
+the VPN comes back after the reboot. The kernel modules are re-downloaded automatically within minutes (internet
+needed). Run the install command again to re-register the package in the new firmware's package list. For server-built
+images (Attended Sysupgrade, `owut`), leave `bloom` out of the package list: it is not in the OpenWrt feeds.
+
+## Commands and files
+
+```sh
+bloom off | bloom on          # VPN off (plain internet) / on
+bloom-off                     # emergency: stop everything and restore plain internet
+bloom passwd                  # separate panel password (bloom passwd -d: back to the router password)
+/etc/init.d/bloom restart     # restart the service
+logread -e bloom | tail -50   # log
+```
 
 | Path | What |
 |---|---|
 | `/usr/bin/bloom` | the program: VPN core, traffic interception and web panel |
 | `/etc/init.d/bloom` | service |
-| `/etc/bloom/` | settings and subscriptions (kept across firmware upgrades) |
-| `/usr/share/bloom/` | geo databases and the uninstall script |
+| `/etc/bloom/` | settings, subscriptions, device and site rules (kept across firmware upgrades) |
+| `/usr/share/bloom/` | geo databases, `uninstall.sh` and `restore.sh` |
+| `/usr/sbin/bloom-off` | emergency switch back to plain internet |
+| `/etc/uci-defaults/99-bloom`, `/lib/upgrade/keep.d/bloom` | survive firmware upgrades |
 
-Logs: `logread -e bloom`. Restart: `/etc/init.d/bloom restart`.
+With the **Kill Switch** on, stopping the service keeps devices routed "through VPN" offline; use `bloom off` to
+lift it. Something wrong? **Diagnostics → Download support report** and attach the file to an
+[issue](https://github.com/Loretiks/bloom-router/issues).
 
 ## Privacy
 
 Bloom sends nothing to its developers. Subscription links and settings stay on the router. A device ID (HWID) is
-sent to your VPN provider only if you turn it on. The exit IP is checked through the VPN at `cloudflare.com/cdn-cgi/trace`.
+sent to your VPN provider only if you turn it on. The VPN check and the exit IP go through the VPN to
+`cp.cloudflare.com` and `cloudflare.com/cdn-cgi/trace`. The support report is only made when you press the button
+and is never sent anywhere by itself.
 
 ## License
 
-The VPN core is [xray-rust](https://github.com/Loretiks/xray-rust) (MPL-2.0); its source, including all changes,
-is in that fork.
+- The VPN core is [xray-rust](https://github.com/Loretiks/xray-rust) (MPL-2.0); its source, including all router
+  changes, is in that fork.
+- Geo databases are trimmed files from
+  [runetfreedom/russia-v2ray-rules-dat](https://github.com/runetfreedom/russia-v2ray-rules-dat) (GPL-3.0).
