@@ -41,7 +41,7 @@
   and your VPN provider's own profile if it sends one, plus your own lists: direct, through VPN, block.
 - **Direct addresses at full speed:** when the decision only depends on the address, that traffic skips the VPN core
   and uses the router's normal forwarding, hardware offload included.
-- **Kill Switch**, DNS through the VPN, IPv6 and QUIC blocking.
+- **Kill Switch**, DNS through the VPN with a fallback server (1.1.1.1 ↔ 8.8.8.8), IPv6 and QUIC blocking.
 
 **Reliability**
 - **Self-healing:** every 30 seconds Bloom checks that the internet works through the VPN. If it doesn't, it resets
