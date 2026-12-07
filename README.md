@@ -29,7 +29,7 @@
 </p>
 
 > [!NOTE]
-> **Открытый тест — v0.1.0-beta.2.** Всё проверено в эмуляторе роутера; на настоящих роутерах это первые
+> **Открытый тест — v0.1.0-beta.3.** Всё проверено в эмуляторе роутера; на настоящих роутерах это первые
 > установки. Перед установкой сохраните настройки роутера (LuCI → Система → Резервное копирование) и держите под
 > рукой команду `bloom-off` — она возвращает обычный интернет. Что получилось и что нет — пишите в
 > [Issues](https://github.com/Loretiks/bloom-router/issues), лучше с отчётом из «Диагностики».
@@ -77,6 +77,9 @@
 - **Kill Switch:** если VPN не поднялся, устройства «через VPN» остаются без интернета — ничего не уйдёт мимо.
 - **DNS через VPN:** провайдер не видит, какие сайты открываются, и не может подменить ответы. Если DNS-сервер
   не отвечает, Bloom переходит на запасной (1.1.1.1 ↔ 8.8.8.8).
+- **Зашифрованный DNS (DoH и DoT):** Cloudflare, Google, Quad9, AdGuard (без рекламы), семейные фильтры AdGuard и
+  Cloudflare или свой сервер — «Туннель и DNS → DNS».
+- **Свои записи DNS:** имя → адрес для всей сети, например `nas.lan` → домашний сервер.
 
 **Надёжность**
 - **Самовосстановление:** Bloom раз в 30 секунд проверяет, есть ли интернет через VPN. Пропал — сбрасывает
@@ -97,6 +100,9 @@
 - Обход блокировок: фрагментация, шум, мультиплексирование.
 - SOCKS5-прокси для устройств в сети.
 - Резервная копия настроек (можно с паролем) — перенести на другой роутер.
+- **Нагрузка на роутер:** процессор, память, флеш и температура — внизу боковой панели.
+- **Обслуживание:** перезагрузка роутера по расписанию (дни и время) и очистка — вручную или каждую ночь: файлы,
+  оставшиеся от установок, кеш DNS и кеш в памяти.
 
 <p align="center">
   <img src="docs/screenshots/desktop-routing.png" width="410" alt="Сайты без VPN: готовые списки">&nbsp;
@@ -180,7 +186,7 @@ ssh root@192.168.1.1
 Скопируйте и выполните на роутере:
 
 ```sh
-wget -O /tmp/install.sh https://github.com/Loretiks/bloom-router/releases/download/v0.1.0-beta.2/install.sh && sh /tmp/install.sh
+wget -O /tmp/install.sh https://github.com/Loretiks/bloom-router/releases/download/v0.1.0-beta.3/install.sh && sh /tmp/install.sh
 ```
 
 Если github.com с роутера не открывается, возьмите установщик с jsDelivr — дальше он сам пойдёт через зеркала:
@@ -247,7 +253,7 @@ sh /tmp/install.sh --help
 **Прокси.** `sh /tmp/install.sh --proxy http://192.168.1.10:3128` — например, прокси на компьютере в той же сети.
 Для `socks5h://` нужен `curl` (`apk add curl` или `opkg install curl`).
 
-**С компьютера.** Скачайте из [последнего выпуска](https://github.com/Loretiks/bloom-router/releases/tag/v0.1.0-beta.2)
+**С компьютера.** Скачайте из [последнего выпуска](https://github.com/Loretiks/bloom-router/releases/tag/v0.1.0-beta.3)
 `install.sh`, `SHA256SUMS` и пакет для вашего процессора и прошивки:
 
 | Прошивка | Файл |
@@ -344,7 +350,7 @@ sh /usr/share/bloom/uninstall.sh --purge    # удалить вместе с н�
 
 ```sh
 opkg update && opkg install curl
-curl -fsSLo /tmp/install.sh https://github.com/Loretiks/bloom-router/releases/download/v0.1.0-beta.2/install.sh
+curl -fsSLo /tmp/install.sh https://github.com/Loretiks/bloom-router/releases/download/v0.1.0-beta.3/install.sh
 sh /tmp/install.sh
 bloom passwd
 ```
@@ -541,6 +547,15 @@ opkg update && opkg install kmod-nft-tproxy kmod-nft-socket  # OpenWrt 22.03–2
 Нет: они тоже перехватывают трафик и DNS роутера и будут мешать друг другу. Установщик их замечает и
 предупреждает, диагностика — тоже. Перед установкой Bloom остановите их
 (`/etc/init.d/<имя> stop && /etc/init.d/<имя> disable`).
+</details>
+
+<details>
+<summary><b>А вместе с zapret или youtubeUnblock?</b></summary>
+
+Можно: они не перехватывают трафик, а меняют пакеты на выходе из роутера, поэтому с Bloom не спорят. Сайты, которые
+по вашим правилам идут напрямую, проходят и через zapret, а трафик к VPN-серверу zapret не трогает, если его адреса нет
+в списках zapret. Диагностика показывает zapret как «работает вместе с Bloom». Проверено в виртуальной машине с
+`nfqws` zapret v72 (режим `multisplit`), на настоящем роутере — ещё нет.
 </details>
 
 <details>

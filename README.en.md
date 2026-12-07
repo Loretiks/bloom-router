@@ -26,7 +26,7 @@
 </p>
 
 > [!NOTE]
-> **Public test — v0.1.0-beta.2.** Everything was tested in a router emulator; these are the first installs on real
+> **Public test — v0.1.0-beta.3.** Everything was tested in a router emulator; these are the first installs on real
 > routers. Back up the router
 > settings first and keep `bloom-off` in mind — it restores plain internet. Please report results in
 > [Issues](https://github.com/Loretiks/bloom-router/issues), ideally with the report from Diagnostics.
@@ -53,6 +53,8 @@
 - **Direct addresses at full speed:** when the decision only depends on the address, that traffic skips the VPN core
   and uses the router's normal forwarding, hardware offload included.
 - **Kill Switch**, DNS through the VPN with a fallback server (1.1.1.1 ↔ 8.8.8.8), IPv6 and QUIC blocking.
+- **Encrypted DNS (DoH and DoT):** Cloudflare, Google, Quad9, AdGuard (no ads), AdGuard and Cloudflare family filters
+  or your own server. **Custom DNS entries:** name → address for the whole network, e.g. `nas.lan` → home server.
 
 **Reliability**
 - **Self-healing:** every 30 seconds Bloom checks that the internet works through the VPN. If it doesn't, it resets
@@ -68,6 +70,9 @@
   memory) and a one-click support report without subscription links, keys or passwords.
 - "What works" service check, anti-censorship (fragment, noise, mux), SOCKS5 proxy for the LAN, encrypted settings
   backup.
+- **Router load:** CPU, memory, flash and temperature at the bottom of the sidebar.
+- **Maintenance:** scheduled router reboot (days and time) and cleanup — on demand or every night: leftover install
+  files, the DNS cache and the memory cache.
 
 ## Requirements
 
@@ -99,7 +104,7 @@ without changing anything. Keenetic and Netcraze with stock firmware: beta, via 
 Connect to the router (`ssh root@192.168.1.1`) and run:
 
 ```sh
-wget -O /tmp/install.sh https://github.com/Loretiks/bloom-router/releases/download/v0.1.0-beta.2/install.sh && sh /tmp/install.sh
+wget -O /tmp/install.sh https://github.com/Loretiks/bloom-router/releases/download/v0.1.0-beta.3/install.sh && sh /tmp/install.sh
 ```
 
 If github.com is blocked from the router, fetch the installer from jsDelivr instead — it then uses mirrors on its own:
@@ -109,7 +114,7 @@ wget -O /tmp/install.sh https://cdn.jsdelivr.net/gh/Loretiks/bloom-router@main/i
 ```
 
 The installer checks the firmware, CPU, free space, the router clock and conflicting proxies (Podkop, Passwall,
-SSClash…). It then downloads the package for your CPU and OpenWrt version: `.apk` for 25.12+, `.ipk` for
+SSClash…; zapret and youtubeUnblock don't conflict — they only rewrite outgoing packets). It then downloads the package for your CPU and OpenWrt version: `.apk` for 25.12+, `.ipk` for
 22.03–24.10, or a `.tar.gz` archive. If github.com is unreachable it tries the mirrors `ghfast.top`, `gh-proxy.com`,
 `gh-proxy.org` and `ghproxy.net`. Every file is checked against `SHA256SUMS`, which comes from github.com when it is
 reachable. The new program is test-run **before** anything on the router changes. After that the installer adds
@@ -121,7 +126,7 @@ Flags (`sh /tmp/install.sh --help`): `-y`, `--dry-run`, `--version v1.0.0`, `--f
 
 Offline: download `install.sh`, `SHA256SUMS` and `bloom-<cpu>-<version>.apk` (or `.ipk` / `.tar.gz`; `<cpu>` is
 `aarch64`, `x86_64`, `armv7`, `mipsel`, `mips` or `riscv64`) from the
-[latest release](https://github.com/Loretiks/bloom-router/releases/tag/v0.1.0-beta.2), copy them to `/tmp` on the router and run
+[latest release](https://github.com/Loretiks/bloom-router/releases/tag/v0.1.0-beta.3), copy them to `/tmp` on the router and run
 `sh /tmp/install.sh --local /tmp/bloom-aarch64-1.0.0.apk`.
 
 Then open **http://192.168.1.1:8090** (or the address the installer printed, or LuCI → Services → Bloom), sign in
@@ -161,7 +166,7 @@ Over SSH into Entware (usually `ssh root@192.168.1.1 -p 222`):
 
 ```sh
 opkg update && opkg install curl
-curl -fsSLo /tmp/install.sh https://github.com/Loretiks/bloom-router/releases/download/v0.1.0-beta.2/install.sh
+curl -fsSLo /tmp/install.sh https://github.com/Loretiks/bloom-router/releases/download/v0.1.0-beta.3/install.sh
 sh /tmp/install.sh
 bloom passwd
 ```
