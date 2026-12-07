@@ -26,7 +26,7 @@
 </p>
 
 > [!NOTE]
-> **Public test — v0.1.0-beta.3.** Everything was tested in a router emulator; these are the first installs on real
+> **Public test — v0.1.0-beta.4.** Everything was tested in a router emulator; these are the first installs on real
 > routers. Back up the router
 > settings first and keep `bloom-off` in mind — it restores plain internet. Please report results in
 > [Issues](https://github.com/Loretiks/bloom-router/issues), ideally with the report from Diagnostics.
@@ -48,8 +48,17 @@
   direct, through VPN, block.
 - **Ready-made lists in one click:** pick from a catalog and the router downloads the list and refreshes it daily —
   [ITDog](https://github.com/itdoginfo/allow-domains), [Tachyon](https://github.com/Dushnilin/tachyon-lists) (160+
-  lists), [b4geoip](https://github.com/DanielLavrushin/b4geoip) (subnets of Telegram, Discord, Steam, hosting) or your
-  own list by URL. Each goes through the VPN, direct or blocked; your own rules take priority.
+  lists), [b4geoip](https://github.com/DanielLavrushin/b4geoip) (subnets of Telegram, Discord, Steam, hosting),
+  [HaGeZi](https://github.com/hagezi/dns-blocklists) (ads and trackers, from the mild Light to the strict Pro++) or
+  your own list by URL. Each goes through the VPN, direct, blocked or into a section; your own rules take priority.
+- **Sections, like Podkop:** your own sites and lists through a server of their own — for example, YouTube through a
+  server in Russia and everything else through the Netherlands. Any server of any subscription, or auto-select.
+- **YouTube and Discord without the VPN (zapret):** the built-in [zapret](https://github.com/bol-van/zapret) gets
+  around ISP throttling, so these sites go direct and don't use VPN traffic. The router picks the strategy itself
+  ("Pick automatically"); you can add your own sites.
+- **Discord voice through the VPN** with one switch (or direct through zapret).
+- **WireGuard server:** a phone with the WireGuard app connects home from anywhere and goes online by the same Bloom
+  rules. Each device gets a QR code. Needs a public IP or DDNS. On Keenetic — the firmware's own server.
 - **Direct addresses at full speed:** when the decision only depends on the address, that traffic skips the VPN core
   and uses the router's normal forwarding, hardware offload included.
 - **Kill Switch**, DNS through the VPN with a fallback server (1.1.1.1 ↔ 8.8.8.8), IPv6 and QUIC blocking.
@@ -66,8 +75,12 @@
 
 **Convenience**
 - Light and dark theme, English and Russian. Live speed and traffic, exit IP.
-- **Diagnostics:** eight checks (internet, clock, kernel modules, other VPNs on the router, DNS, subscription, VPN,
-  memory) and a one-click support report without subscription links, keys or passwords.
+- **Diagnostics:** nine checks (internet, clock, kernel modules, other VPNs on the router, DNS, subscription, VPN,
+  traffic interception, memory) and a one-click support report without subscription links, keys or passwords.
+- **Connections:** what's open right now — which device, where to, through the VPN, direct or a section, how much
+  was sent; search and a "close connection" button.
+- **Terminal in the panel:** the router's command line right in the browser, no SSH needed. Off by default; works
+  only with a panel password.
 - "What works" service check, anti-censorship (fragment, noise, mux), SOCKS5 proxy for the LAN, encrypted settings
   backup.
 - **Router load:** CPU, memory, flash and temperature at the bottom of the sidebar.
@@ -104,7 +117,7 @@ without changing anything. Keenetic and Netcraze with stock firmware: beta, via 
 Connect to the router (`ssh root@192.168.1.1`) and run:
 
 ```sh
-wget -O /tmp/install.sh https://github.com/Loretiks/bloom-router/releases/download/v0.1.0-beta.3/install.sh && sh /tmp/install.sh
+wget -O /tmp/install.sh https://github.com/Loretiks/bloom-router/releases/download/v0.1.0-beta.4/install.sh && sh /tmp/install.sh
 ```
 
 If github.com is blocked from the router, fetch the installer from jsDelivr instead — it then uses mirrors on its own:
@@ -126,7 +139,7 @@ Flags (`sh /tmp/install.sh --help`): `-y`, `--dry-run`, `--version v1.0.0`, `--f
 
 Offline: download `install.sh`, `SHA256SUMS` and `bloom-<cpu>-<version>.apk` (or `.ipk` / `.tar.gz`; `<cpu>` is
 `aarch64`, `x86_64`, `armv7`, `mipsel`, `mips` or `riscv64`) from the
-[latest release](https://github.com/Loretiks/bloom-router/releases/tag/v0.1.0-beta.3), copy them to `/tmp` on the router and run
+[latest release](https://github.com/Loretiks/bloom-router/releases/tag/v0.1.0-beta.4), copy them to `/tmp` on the router and run
 `sh /tmp/install.sh --local /tmp/bloom-aarch64-1.0.0.apk`.
 
 Then open **http://192.168.1.1:8090** (or the address the installer printed, or LuCI → Services → Bloom), sign in
@@ -166,7 +179,7 @@ Over SSH into Entware (usually `ssh root@192.168.1.1 -p 222`):
 
 ```sh
 opkg update && opkg install curl
-curl -fsSLo /tmp/install.sh https://github.com/Loretiks/bloom-router/releases/download/v0.1.0-beta.3/install.sh
+curl -fsSLo /tmp/install.sh https://github.com/Loretiks/bloom-router/releases/download/v0.1.0-beta.4/install.sh
 sh /tmp/install.sh
 bloom passwd
 ```
@@ -174,6 +187,16 @@ bloom passwd
 Set a panel password with `bloom passwd`. Files: program `/opt/sbin/bloom`, service `/opt/etc/init.d/S99bloom`,
 settings `/opt/etc/bloom/` (`service.conf`: `BLOOM_LAN=br0,br1` to include the guest segment), log
 `/opt/var/log/bloom.log`. Remove: `sh /opt/share/bloom/uninstall.sh [--purge]`.
+
+The **WireGuard server** on Keenetic is set up in the firmware ("Internet → Other connections → WireGuard"); select
+it in Bloom's "WireGuard server" and its clients go through Bloom like devices at home. **zapret** on Keenetic uses
+iptables (NFQUEUE) and needs the same "Netfilter subsystem kernel modules" component.
+
+**Is traffic really going through Bloom?** While the VPN is on, the router has iptables rules
+(`iptables-save -t mangle | grep BLOOM`) and a routing rule (`ip rule show`: `fwmark 0xb1 lookup 177`) — with any
+profile, including "Only lists and your rules through VPN". If they're missing, the firmware removed them: Bloom
+checks every 30 seconds, puts them back and tells you in the panel if they keep disappearing. Easiest: **Diagnostics
+→ Device traffic interception** and **Connections**, which show every connection of a laptop and where it goes.
 
 ## Commands and files
 
@@ -210,8 +233,10 @@ lift it. Something wrong? **Diagnostics → Download support report** and attach
 
 Bloom sends nothing to its developers. Subscription links and settings stay on the router. A device ID (HWID) is
 sent to your VPN provider only if you turn it on. The VPN check and the exit IP go through the VPN to
-`cp.cloudflare.com` and `cloudflare.com/cdn-cgi/trace`. The support report is only made when you press the button
-and is never sent anywhere by itself.
+`cp.cloudflare.com` and `cloudflare.com/cdn-cgi/trace`. zapret is downloaded from GitHub (or a mirror) when you turn it
+on and checked against its SHA-256; "Pick automatically" opens `www.youtube.com` and `discord.com` (and your zapret sites)
+directly. The support report is only made when you press the button and is never sent anywhere by itself. The panel
+terminal is off by default and doesn't work without a panel password.
 
 ## License
 
@@ -222,4 +247,8 @@ and is never sent anywhere by itself.
 - Ready-made lists are not shipped with Bloom: the router downloads them from the authors' repositories —
   [itdoginfo/allow-domains](https://github.com/itdoginfo/allow-domains),
   [Dushnilin/tachyon-lists](https://github.com/Dushnilin/tachyon-lists),
-  [DanielLavrushin/b4geoip](https://github.com/DanielLavrushin/b4geoip) (MIT).
+  [DanielLavrushin/b4geoip](https://github.com/DanielLavrushin/b4geoip) (MIT),
+  [hagezi/dns-blocklists](https://github.com/hagezi/dns-blocklists) (GPL-3.0).
+- [zapret](https://github.com/bol-van/zapret) (MIT) is not shipped either: the router downloads `nfqws` from the official
+  release when you turn on "YouTube and Discord without VPN".
+- The panel terminal uses [xterm.js](https://github.com/xtermjs/xterm.js) (MIT).
