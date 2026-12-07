@@ -26,7 +26,7 @@
 </p>
 
 > [!NOTE]
-> **Public test — v0.1.0-beta.1.** Everything was tested in a router emulator; these are the first installs on real
+> **Public test — v0.1.0-beta.2.** Everything was tested in a router emulator; these are the first installs on real
 > routers. Back up the router
 > settings first and keep `bloom-off` in mind — it restores plain internet. Please report results in
 > [Issues](https://github.com/Loretiks/bloom-router/issues), ideally with the report from Diagnostics.
@@ -43,8 +43,13 @@
 
 **What goes through the VPN**
 - **Devices:** each device is "through VPN" or "direct" (by MAC); new devices get the default mode.
-- **Sites without VPN:** ready profiles ("Russia direct", "Russia direct, no ads", "Only blocked sites through VPN")
-  and your VPN provider's own profile if it sends one, plus your own lists: direct, through VPN, block.
+- **Sites without VPN:** ready profiles ("Russia direct", "Russia direct, no ads", "Only blocked sites through VPN",
+  "Only lists and your rules through VPN") and your VPN provider's own profile if it sends one, plus your own rules:
+  direct, through VPN, block.
+- **Ready-made lists in one click:** pick from a catalog and the router downloads the list and refreshes it daily —
+  [ITDog](https://github.com/itdoginfo/allow-domains), [Tachyon](https://github.com/Dushnilin/tachyon-lists) (160+
+  lists), [b4geoip](https://github.com/DanielLavrushin/b4geoip) (subnets of Telegram, Discord, Steam, hosting) or your
+  own list by URL. Each goes through the VPN, direct or blocked; your own rules take priority.
 - **Direct addresses at full speed:** when the decision only depends on the address, that traffic skips the VPN core
   and uses the router's normal forwarding, hardware offload included.
 - **Kill Switch**, DNS through the VPN with a fallback server (1.1.1.1 ↔ 8.8.8.8), IPv6 and QUIC blocking.
@@ -94,7 +99,7 @@ without changing anything. Keenetic and Netcraze with stock firmware: beta, via 
 Connect to the router (`ssh root@192.168.1.1`) and run:
 
 ```sh
-wget -O /tmp/install.sh https://github.com/Loretiks/bloom-router/releases/download/v0.1.0-beta.1/install.sh && sh /tmp/install.sh
+wget -O /tmp/install.sh https://github.com/Loretiks/bloom-router/releases/download/v0.1.0-beta.2/install.sh && sh /tmp/install.sh
 ```
 
 If github.com is blocked from the router, fetch the installer from jsDelivr instead — it then uses mirrors on its own:
@@ -116,14 +121,18 @@ Flags (`sh /tmp/install.sh --help`): `-y`, `--dry-run`, `--version v1.0.0`, `--f
 
 Offline: download `install.sh`, `SHA256SUMS` and `bloom-<cpu>-<version>.apk` (or `.ipk` / `.tar.gz`; `<cpu>` is
 `aarch64`, `x86_64`, `armv7`, `mipsel`, `mips` or `riscv64`) from the
-[latest release](https://github.com/Loretiks/bloom-router/releases/tag/v0.1.0-beta.1), copy them to `/tmp` on the router and run
+[latest release](https://github.com/Loretiks/bloom-router/releases/tag/v0.1.0-beta.2), copy them to `/tmp` on the router and run
 `sh /tmp/install.sh --local /tmp/bloom-aarch64-1.0.0.apk`.
 
-Then open **http://192.168.1.1:8090** (or LuCI → Services → Bloom), sign in with the router password, press **+**
+Then open **http://192.168.1.1:8090** (or the address the installer printed, or LuCI → Services → Bloom), sign in
+with the router password, press **+**
 (**Add VPN** on a computer), paste your subscription link and turn the VPN on. Pick a server or **auto-select** in the
 server list.
 
-**Update:** run the same command — settings are kept and the VPN comes back on if it was on. Afterwards the installer
+**Update from the panel:** **About → "Update now"**; with **"Update automatically"** (on by default) Bloom installs new
+versions at night, 3:00–6:00 router time. Available from 0.1.0-beta.2.
+
+**Update manually:** run the same command — settings are kept and the VPN comes back on if it was on. Afterwards the installer
 checks that the new version is up (service, panel, and internet through the VPN if it worked before the update) and
 puts the previous program back if it isn't. Bloom is a regular package (`apk info bloom` / `opkg status bloom`), but it
 is not in the OpenWrt feeds, so only the installer updates it.
@@ -152,7 +161,7 @@ Over SSH into Entware (usually `ssh root@192.168.1.1 -p 222`):
 
 ```sh
 opkg update && opkg install curl
-curl -fsSLo /tmp/install.sh https://github.com/Loretiks/bloom-router/releases/download/v0.1.0-beta.1/install.sh
+curl -fsSLo /tmp/install.sh https://github.com/Loretiks/bloom-router/releases/download/v0.1.0-beta.2/install.sh
 sh /tmp/install.sh
 bloom passwd
 ```
@@ -167,6 +176,7 @@ settings `/opt/etc/bloom/` (`service.conf`: `BLOOM_LAN=br0,br1` to include the g
 bloom off | bloom on          # VPN off (plain internet) / on
 bloom-off                     # emergency: stop everything and restore plain internet
 bloom passwd                  # separate panel password (bloom passwd -d: back to the router password)
+bloom port                    # panel address; bloom port 8091 moves the panel to another port
 /etc/init.d/bloom restart     # restart the service
 logread -e bloom | tail -50   # log
 ```
@@ -179,6 +189,13 @@ logread -e bloom | tail -50   # log
 | `/usr/share/bloom/` | geo databases, `uninstall.sh` and `restore.sh` |
 | `/usr/sbin/bloom-off` | emergency switch back to plain internet |
 | `/etc/uci-defaults/99-bloom`, `/lib/upgrade/keep.d/bloom` | survive firmware upgrades |
+
+**Port 8090 already taken?** Another program on the router may hold it (on Keenetic, for example, `torserv`). Bloom
+then opens the panel on the next free port (8091…8100) and says so in the log; the installer prints the right address
+straight away. `bloom port` shows the current address, `bloom port 8091` moves the panel to port 8091 right away
+(without restarting the VPN), and `bloom port 8090` goes back to the default. The port is saved with the settings
+(`/etc/bloom/panel-port`, on Keenetic `/opt/etc/bloom/panel-port`), survives updates, and the LuCI **Services →
+Bloom** link follows it.
 
 With the **Kill Switch** on, stopping the service keeps devices routed "through VPN" offline; use `bloom off` to
 lift it. Something wrong? **Diagnostics → Download support report** and attach the file to an
@@ -197,3 +214,7 @@ and is never sent anywhere by itself.
   changes, is in that fork.
 - Geo databases are trimmed files from
   [runetfreedom/russia-v2ray-rules-dat](https://github.com/runetfreedom/russia-v2ray-rules-dat) (GPL-3.0).
+- Ready-made lists are not shipped with Bloom: the router downloads them from the authors' repositories —
+  [itdoginfo/allow-domains](https://github.com/itdoginfo/allow-domains),
+  [Dushnilin/tachyon-lists](https://github.com/Dushnilin/tachyon-lists),
+  [DanielLavrushin/b4geoip](https://github.com/DanielLavrushin/b4geoip) (MIT).

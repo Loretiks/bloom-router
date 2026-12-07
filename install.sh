@@ -70,7 +70,7 @@ ARCH_OPT=""
 FORMAT=auto
 # Выпуск по умолчанию. Пока обычных выпусков нет — открытый тест (pre-release: releases/latest на него не указывает).
 # С первым обычным выпуском — снова latest.
-TAG=v0.1.0-beta.1
+TAG=v0.1.0-beta.2
 PROXY=""
 CUSTOM_MIRRORS=""
 LOCAL=""
@@ -193,11 +193,45 @@ net_restore() {
 	fi
 }
 
-# Модуль ядра есть: загружен, встроен или лежит файлом.
+# Модуль ядра есть: загружен, встроен, лежит файлом (в /lib/modules/<ядро> или его подкаталогах) — или то, что он даёт
+# iptables, уже зарегистрировано. Keenetic встраивает модули в ядро без /sys/module и modules.builtin: о них знают
+# только списки совпадений и целей в /proc/net.
 has_kmod() {
-	[ -d "/sys/module/$1" ] || [ -f "/lib/modules/$(uname -r)/$1.ko" ] ||
-		grep -qs "/$1.ko" "/lib/modules/$(uname -r)/modules.builtin"
+	case "$1" in
+		xt_TPROXY) ipt_has targets TPROXY && return 0 ;;
+		xt_socket) ipt_has matches socket && return 0 ;;
+		xt_set) ipt_has matches set && return 0 ;;
+	esac
+	kdir="/lib/modules/$(uname -r)"
+	[ -d "/sys/module/$1" ] || grep -qs "^$1 " /proc/modules || [ -f "$kdir/$1.ko" ] ||
+		grep -qs "/$1\.ko\$" "$kdir/modules.builtin" ||
+		[ -n "$(find "$kdir" -name "$1.ko" 2>/dev/null | head -n 1)" ]
 }
+ipt_has() { grep -qsx "$2" "/proc/net/ip_tables_$1" "/proc/net/ip6_tables_$1"; }
+
+# Порт панели: свой (bloom port — файл panel-port в настройках) или 8090.
+panel_port_saved() {
+	p=$(cat "$DATA/panel-port" 2>/dev/null)
+	case "$p" in ''|*[!0-9]*) echo 8090 ;; *) echo "$p" ;; esac
+}
+# Где панель открыта сейчас: отметка работающей службы («порт pid»; свой порт занят — следующий), иначе — настройка.
+panel_port_now() {
+	p="" pid=""
+	[ -f /tmp/bloom-panel-port ] && read -r p pid < /tmp/bloom-panel-port
+	case "$p$pid" in
+		''|*[!0-9]*) panel_port_saved ;;
+		*) if [ "$(cat "/proc/$pid/comm" 2>/dev/null)" = bloom ]; then echo "$p"; else panel_port_saved; fi ;;
+	esac
+}
+# Кто слушает TCP-порт: «имя pid» («? 0» — занят, а чей, не видно); пусто — свободен. По /proc: netstat есть не везде.
+port_owner() {
+	inode=$(awk -v p=":$(printf '%04X' "$1")" 'FNR > 1 && $4 == "0A" && substr($2, length($2) - 4) == p && $10 != "0" {
+		print $10; exit }' /proc/net/tcp /proc/net/tcp6 2>/dev/null)
+	[ -n "$inode" ] || return 0
+	pid=$(ls -l /proc/[0-9]*/fd 2>/dev/null | awk -v s="socket:[$inode]" '/^\/proc\// { split($0, a, "/"); p = a[3] } index($0, s) { print p; exit }')
+	if [ -n "$pid" ]; then echo "$(cat "/proc/$pid/comm" 2>/dev/null || echo '?') $pid"; else echo "? 0"; fi
+}
+owner_text() { if [ "${1%% *}" = "?" ]; then echo "другой программой"; else echo "программой ${1%% *} (pid ${1##* })"; fi; }
 
 # --- удаление ---------------------------------------------------------------------------------------------------
 
@@ -382,6 +416,23 @@ if [ -n "$CONFLICTS$TPROXY_TABLES" ]; then
   Он тоже перехватывает трафик и DNS — вместе с Bloom интернет может пропасть. Лучше остановить его:
   $stop_hint"
 	[ "$DRY" = 1 ] || confirm "Всё равно поставить Bloom?" || { say "Отменено."; exit 0; }
+fi
+
+# Порт панели (8090 или свой). Занят другой программой, не Bloom (например, torserv) — панель встанет на следующий
+# свободный порт, его запомним в настройках ($DATA/panel-port).
+PANEL_PORT=$(panel_port_saved)
+NEW_PANEL_PORT=""
+owner=$(port_owner "$PANEL_PORT")
+if [ -n "$owner" ] && [ "${owner%% *}" != bloom ]; then
+	p=$((PANEL_PORT + 1))
+	while [ "$p" -le $((PANEL_PORT + 10)) ] && [ "$p" -le 65535 ]; do
+		case " 12345 12346 12347 " in *" $p "*) ;; *) [ -z "$(port_owner "$p")" ] && { NEW_PANEL_PORT=$p; break; } ;; esac
+		p=$((p + 1))
+	done
+	[ -n "$NEW_PANEL_PORT" ] || die "порт панели $PANEL_PORT занят $(owner_text "$owner"), и следующие десять тоже заняты.
+  Освободите порт или выберите свой после установки: bloom port <номер>"
+	warn "порт $PANEL_PORT занят $(owner_text "$owner") — панель Bloom будет на порту $NEW_PANEL_PORT
+  (сменить потом: bloom port <номер>)"
 fi
 
 # Место. Для загрузки — /tmp (на OpenWrt это оперативная память; на Entware — /opt/tmp на накопителе): сам файл
@@ -675,6 +726,7 @@ if [ "$DRY" = 1 ]; then
 		none) say "  - поставить Bloom" ;;
 	esac
 	say "  - файл: $(basename "$PKG"), формат $FMT, займёт ~$((NEW_KB / 1024)) МБ (свободно $((FLASH_FREE / 1024)) МБ)"
+	[ -n "$NEW_PANEL_PORT" ] && say "  - панель на порту $NEW_PANEL_PORT: $PANEL_PORT занят $(owner_text "$owner")"
 	if [ "$PLATFORM" = entware ]; then
 		say "  - программа: $BIN, служба: $INIT (запуск при загрузке — rc.unslung), хук Keenetic: /opt/etc/ndm/netfilter.d/90-bloom.sh"
 	fi
@@ -683,6 +735,11 @@ if [ "$DRY" = 1 ]; then
 fi
 
 # --- установка: с этого места система меняется ------------------------------------------------------------------
+
+save_panel_port() {
+	[ -n "$NEW_PANEL_PORT" ] || return 0
+	mkdir -p "$DATA" && echo "$NEW_PANEL_PORT" > "$DATA/panel-port" && log "порт панели: $NEW_PANEL_PORT"
+}
 
 if [ -n "$KMODS" ]; then
 	say "Модули ядра для перехвата трафика:${KMODS}…"
@@ -715,8 +772,11 @@ service_start() {
 service_stop() {
 	[ -x "$INIT" ] && "$INIT" stop >> "$LOG" 2>&1  # перехват с Kill Switch при этом остаётся (bloom park)
 }
-# Панель слушает порт 8090 (1F9A) — для версий без «bloom health».
-panel_listens() { awk 'FNR > 1 && $4 == "0A" && $2 ~ /:1F9A$/ { f = 1 } END { exit !f }' /proc/net/tcp /proc/net/tcp6 2>/dev/null; }
+# Панель слушает свой порт (по умолчанию 8090) — для версий без «bloom health».
+panel_listens() {
+	awk -v p=":$(printf '%04X' "$(panel_port_now)")" 'FNR > 1 && $4 == "0A" && substr($2, length($2) - 4) == p { f = 1 }
+		END { exit !f }' /proc/net/tcp /proc/net/tcp6 2>/dev/null
+}
 
 # Служба поднялась: «bloom health» установленной программы (служба из этого файла запущена, панель открывается;
 # с --vpn — и интернет через VPN есть). У версий без этой команды — проверка попроще. $1 — сколько секунд ждать.
@@ -854,6 +914,7 @@ if [ "$PLATFORM" = entware ]; then
 		fail "не удалось распаковать архив (мало места на накопителе?)"
 	[ "$RM_OLD_BIN" = 1 ] && rm -f "$BIN"
 	entware_copy >> "$LOG" 2>&1 || fail "не удалось записать файлы в /opt (мало места на накопителе?)"
+	save_panel_port
 	rm -rf "$X"
 	[ -n "$LOCAL" ] || rm -f "$PKG"
 	if grep -qs '^ENABLED=no' "$DATA/service.conf"; then
@@ -867,7 +928,7 @@ if [ "$PLATFORM" = entware ]; then
 	[ -n "$VERSION_NOW" ] || fail "программа не запускается"
 	say ""
 	say "Готово: $VERSION_NOW (Entware, $BIN)"
-	say "Панель Bloom: http://$(lan_ip_entware):8090"
+	say "Панель Bloom: http://$(lan_ip_entware):$(panel_port_now)"
 	if [ ! -s "$DATA/panel-password" ]; then
 		say ""
 		say "ВАЖНО: задайте свой пароль панели:"
@@ -884,6 +945,7 @@ fi
 
 say "Установка…"
 service_stop
+save_panel_port  # до пакета: его postinst сразу запускает службу
 
 # Файлы прежней установки не из пакета (архив или возвращённые sysupgrade): менеджер пакетов не стал бы их
 # перезаписывать (opkg — отказ, apk — копии .apk-new). Убираем, настройки в /etc/bloom не трогаем.
@@ -918,6 +980,14 @@ case "$FMT" in
 			# Без сети и списков пакетов: зависимостей у пакета нет. Подписи нет — --allow-untrusted.
 			apk add --allow-untrusted --no-network "$PKG" >> "$LOG" 2>&1 ||
 				fail "apk не смог поставить пакет" "--format tar"
+			# Пакет той же версии apk «уже стоит» и не трогает файлы, а программа другая (заменена вручную) — ставим
+			# пакет начисто.
+			if [ "$INSTALLED" = apk ] && [ "$("$BIN" version 2>/dev/null)" != "$NEW_VERSION" ]; then
+				log "после apk add программа не та ($("$BIN" version 2>/dev/null)) — переустанавливаю пакет начисто"
+				pm_remove_keep_settings
+				apk add --allow-untrusted --no-network "$PKG" >> "$LOG" 2>&1 ||
+					fail "apk не смог поставить пакет" "--format tar"
+			fi
 		else
 			# Та же версия: opkg --force-reinstall удаляет пакет целиком (его prerm выключил бы VPN), поэтому удаляем
 			# сами, сохранив настройки, и ставим заново. Более старая версия (--version) — откат разрешён.
@@ -954,7 +1024,7 @@ VERSION_NOW=$(/usr/bin/bloom version 2>/dev/null)
 LAN_IP=$(uci -q get network.lan.ipaddr | cut -d/ -f1)
 say ""
 say "Готово: $VERSION_NOW ($(case "$FMT" in apk) echo "пакет apk" ;; ipk) echo "пакет ipk" ;; *) echo "из архива" ;; esac))"
-say "Панель Bloom: http://${LAN_IP:-192.168.1.1}:8090 (вход — пароль root роутера)"
+say "Панель Bloom: http://${LAN_IP:-192.168.1.1}:$(panel_port_now) (вход — пароль root роутера)"
 say "Аварийно вернуть обычный интернет: bloom-off"
 say "Удалить: sh /usr/share/bloom/uninstall.sh"
 exit 0
