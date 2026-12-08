@@ -26,7 +26,7 @@
 </p>
 
 > [!NOTE]
-> **Public test — v0.1.0-beta.7.** Everything was tested in a router emulator; these are the first installs on real
+> **Public test — v0.1.0-beta.8.** Everything was tested in a router emulator; these are the first installs on real
 > routers. Back up the router
 > settings first and keep `bloom-off` in mind — it restores plain internet. Please report results in
 > [Issues](https://github.com/Loretiks/bloom-router/issues), ideally with the report from Diagnostics.
@@ -41,7 +41,9 @@
   goes down. By default it goes by stability: servers are checked every minute, one that often misses checks isn't
   chosen, and of the rest the lowest average ping wins ("Connection → Server auto-select"; or by ping, as in the app).
 - **Reserve server:** when the main server stops answering and reconnecting doesn't help, Bloom moves to a reserve one
-  (another server, another subscription or auto-select) — at once if the ISP turned on "whitelists". Once the main
+  (another server, another subscription or auto-select) — at once if the ISP turned on "whitelists", and also when the
+  ISP cuts connections to the server after 16 KB (small requests pass, pages don't finish loading; Bloom downloads
+  32 KB through the VPN every 15 minutes and notices it itself). Once the main
   server is back, Bloom returns to it.
 - Subscriptions refresh on a schedule; if the subscription link can't be reached directly, through the VPN.
 
@@ -70,7 +72,9 @@
   server in Russia and everything else through the Netherlands. Any server of any subscription, or auto-select.
 - **YouTube and Discord without the VPN (zapret):** the built-in [zapret](https://github.com/bol-van/zapret) gets
   around ISP throttling, so these sites go direct and don't use VPN traffic. The router picks the strategy itself
-  ("Pick automatically"); you can add your own sites.
+  ("Pick automatically") — separately for YouTube, Discord and your own sites, the fastest one; the running zapret
+  stays on (testing goes through a separate queue). Only a page that loaded completely counts: cut off at 16 KB means
+  it didn't help. If `nfqws` hangs, Bloom restarts it.
 - **Discord voice through the VPN** with one switch (or direct through zapret).
 - **WireGuard server:** a phone with the WireGuard app connects home from anywhere and goes online by the same Bloom
   rules. Each device gets a QR code. Needs a public IP or DDNS. On Keenetic — the firmware's own server.
@@ -93,13 +97,16 @@
   the Kill Switch on).
 - **Who's to blame:** once a minute Bloom checks from the router, bypassing the VPN, the ISP gateway, a Russian and a
   foreign address, the VPN server and the internet through the VPN — and says what broke: the ISP, whitelists, the VPN
-  server. Changes for the week are in Diagnostics and in Telegram.
+  server, connections to the VPN server cut off after 16 KB. Changes for the week are in Diagnostics and in Telegram,
+  along with whether the ISP cuts Cloudflare sites directly.
 - **ISP failure:** optionally, while the ISP breaks direct connections and the VPN works, "direct" sites temporarily
   go through the VPN; once direct connections work again, everything returns by itself.
 - **Safe mode:** if the program keeps crashing on start, it comes up without traffic interception — the internet
   works and the panel says what happened.
 - **Settings history:** before changes Bloom keeps a copy of the settings, rules, devices and zapret (last five).
   Something broke? "Backup → Automatic copies → Restore", or `bloom undo` over SSH.
+- **Power loss doesn't spoil settings:** Bloom waits until a file is on flash. If one is damaged anyway, settings are
+  restored from the history and subscriptions from the previous version of the file.
 
 **Convenience**
 - Light and dark theme, English and Russian. Live speed and traffic, exit IP.
@@ -152,7 +159,7 @@ Asuswrt-Merlin (and the gnuton fork): beta, via Entware — [see below](#asuswrt
 Connect to the router (`ssh root@192.168.1.1`) and run:
 
 ```sh
-wget -O /tmp/install.sh https://github.com/Loretiks/bloom-router/releases/download/v0.1.0-beta.7/install.sh && sh /tmp/install.sh
+wget -O /tmp/install.sh https://github.com/Loretiks/bloom-router/releases/download/v0.1.0-beta.8/install.sh && sh /tmp/install.sh
 ```
 
 If github.com is blocked from the router, fetch the installer from jsDelivr instead — it then uses mirrors on its own:
@@ -174,7 +181,7 @@ Flags (`sh /tmp/install.sh --help`): `-y`, `--dry-run`, `--version v1.0.0`, `--f
 
 Offline: download `install.sh`, `SHA256SUMS` and `bloom-<cpu>-<version>.apk` (or `.ipk` / `.tar.gz`; `<cpu>` is
 `aarch64`, `x86_64`, `armv7`, `mipsel`, `mips` or `riscv64`) from the
-[latest release](https://github.com/Loretiks/bloom-router/releases/tag/v0.1.0-beta.7), copy them to `/tmp` on the router and run
+[latest release](https://github.com/Loretiks/bloom-router/releases/tag/v0.1.0-beta.8), copy them to `/tmp` on the router and run
 `sh /tmp/install.sh --local /tmp/bloom-aarch64-1.0.0.apk`.
 
 Then open **http://192.168.1.1:8090** (or the address the installer printed, or LuCI → Services → Bloom), sign in
@@ -214,7 +221,7 @@ Over SSH into Entware (usually `ssh root@192.168.1.1 -p 222`):
 
 ```sh
 opkg update && opkg install curl
-curl -fsSLo /tmp/install.sh https://github.com/Loretiks/bloom-router/releases/download/v0.1.0-beta.7/install.sh
+curl -fsSLo /tmp/install.sh https://github.com/Loretiks/bloom-router/releases/download/v0.1.0-beta.8/install.sh
 sh /tmp/install.sh
 bloom passwd
 ```
@@ -258,7 +265,7 @@ scripts and configs**" = Yes (the installer turns it on if needed); Entware arch
 BCM675x/BCM490x: RT-AX58U, TUF-AX5400, RT-AX86U…) or `aarch64-3.10` — check with `opkg print-architecture`.
 
 ```sh
-curl -fsSLo /tmp/install.sh https://github.com/Loretiks/bloom-router/releases/download/v0.1.0-beta.7/install.sh
+curl -fsSLo /tmp/install.sh https://github.com/Loretiks/bloom-router/releases/download/v0.1.0-beta.8/install.sh
 sh /tmp/install.sh
 bloom passwd
 ```
@@ -312,7 +319,8 @@ lift it. Something wrong? **Diagnostics → Download support report** and attach
 
 Bloom sends nothing to its developers. Subscription links and settings stay on the router. A device ID (HWID) is
 sent to your VPN provider only if you turn it on. The VPN check and the exit IP go through the VPN to
-`cp.cloudflare.com` and `cloudflare.com/cdn-cgi/trace`. zapret is downloaded from GitHub (or a mirror) when you turn it
+`cp.cloudflare.com` and `cloudflare.com/cdn-cgi/trace`; the 16 KB cut-off check downloads 32 KB from
+`speed.cloudflare.com` (through the VPN every 15 minutes, about 90 MB a month; directly every half hour). zapret is downloaded from GitHub (or a mirror) when you turn it
 on and checked against its SHA-256; "Pick automatically" opens `www.youtube.com` and `discord.com` (and your zapret sites)
 directly. The support report is only made when you press the button and is never sent anywhere by itself. The panel
 terminal is off by default and doesn't work without a panel password. The Telegram bot only works once you paste your
