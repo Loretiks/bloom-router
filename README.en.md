@@ -26,7 +26,7 @@
 </p>
 
 > [!NOTE]
-> **Public test — v0.1.0-beta.4.** Everything was tested in a router emulator; these are the first installs on real
+> **Public test — v0.1.0-beta.5.** Everything was tested in a router emulator; these are the first installs on real
 > routers. Back up the router
 > settings first and keep `bloom-off` in mind — it restores plain internet. Please report results in
 > [Issues](https://github.com/Loretiks/bloom-router/issues), ideally with the report from Diagnostics.
@@ -45,7 +45,7 @@
 - **Devices:** each device is "through VPN" or "direct" (by MAC); new devices get the default mode.
 - **Sites without VPN:** ready profiles ("Russia direct", "Russia direct, no ads", "Only blocked sites through VPN",
   "Only lists and your rules through VPN") and your VPN provider's own profile if it sends one, plus your own rules:
-  direct, through VPN, block.
+  direct, through VPN, block. While the VPN is on, edits are applied with one button and the VPN reconnects once.
 - **Ready-made lists in one click:** pick from a catalog and the router downloads the list and refreshes it daily —
   [ITDog](https://github.com/itdoginfo/allow-domains), [Tachyon](https://github.com/Dushnilin/tachyon-lists) (160+
   lists), [b4geoip](https://github.com/DanielLavrushin/b4geoip) (subnets of Telegram, Discord, Steam, hosting),
@@ -62,8 +62,12 @@
 - **Direct addresses at full speed:** when the decision only depends on the address, that traffic skips the VPN core
   and uses the router's normal forwarding, hardware offload included.
 - **Kill Switch**, DNS through the VPN with a fallback server (1.1.1.1 ↔ 8.8.8.8), IPv6 and QUIC blocking.
-- **Encrypted DNS (DoH and DoT):** Cloudflare, Google, Quad9, AdGuard (no ads), AdGuard and Cloudflare family filters
-  or your own server. **Custom DNS entries:** name → address for the whole network, e.g. `nas.lan` → home server.
+- **Encrypted DNS (DoH and DoT):** Cloudflare, Google, Quad9, AdGuard (no ads), AdGuard and Cloudflare family filters,
+  geo-unblocking DNS (MagicDNS, Bezmezhau, Dagami, malw.link, WebShift, Zapret DNS) or your own server; "Check speed"
+  shows which one answers fastest. **Custom DNS entries:** name → address for the whole network, e.g. `nas.lan` → home
+  server.
+- **Backup DNS:** up to five, in your order. When the main one stops answering, Bloom moves to the first working backup
+  and returns to the main one once it answers again.
 
 **Reliability**
 - **Self-healing:** every 30 seconds Bloom checks that the internet works through the VPN. If it doesn't, it resets
@@ -117,7 +121,7 @@ without changing anything. Keenetic and Netcraze with stock firmware: beta, via 
 Connect to the router (`ssh root@192.168.1.1`) and run:
 
 ```sh
-wget -O /tmp/install.sh https://github.com/Loretiks/bloom-router/releases/download/v0.1.0-beta.4/install.sh && sh /tmp/install.sh
+wget -O /tmp/install.sh https://github.com/Loretiks/bloom-router/releases/download/v0.1.0-beta.5/install.sh && sh /tmp/install.sh
 ```
 
 If github.com is blocked from the router, fetch the installer from jsDelivr instead — it then uses mirrors on its own:
@@ -139,7 +143,7 @@ Flags (`sh /tmp/install.sh --help`): `-y`, `--dry-run`, `--version v1.0.0`, `--f
 
 Offline: download `install.sh`, `SHA256SUMS` and `bloom-<cpu>-<version>.apk` (or `.ipk` / `.tar.gz`; `<cpu>` is
 `aarch64`, `x86_64`, `armv7`, `mipsel`, `mips` or `riscv64`) from the
-[latest release](https://github.com/Loretiks/bloom-router/releases/tag/v0.1.0-beta.4), copy them to `/tmp` on the router and run
+[latest release](https://github.com/Loretiks/bloom-router/releases/tag/v0.1.0-beta.5), copy them to `/tmp` on the router and run
 `sh /tmp/install.sh --local /tmp/bloom-aarch64-1.0.0.apk`.
 
 Then open **http://192.168.1.1:8090** (or the address the installer printed, or LuCI → Services → Bloom), sign in
@@ -179,7 +183,7 @@ Over SSH into Entware (usually `ssh root@192.168.1.1 -p 222`):
 
 ```sh
 opkg update && opkg install curl
-curl -fsSLo /tmp/install.sh https://github.com/Loretiks/bloom-router/releases/download/v0.1.0-beta.4/install.sh
+curl -fsSLo /tmp/install.sh https://github.com/Loretiks/bloom-router/releases/download/v0.1.0-beta.5/install.sh
 sh /tmp/install.sh
 bloom passwd
 ```
