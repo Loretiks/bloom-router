@@ -70,7 +70,7 @@ ARCH_OPT=""
 FORMAT=auto
 # Выпуск по умолчанию. Пока обычных выпусков нет — открытый тест (pre-release: releases/latest на него не указывает).
 # С первым обычным выпуском — снова latest.
-TAG=v0.1.0-beta.5
+TAG=v0.1.0-beta.6
 PROXY=""
 CUSTOM_MIRRORS=""
 LOCAL=""
@@ -825,7 +825,10 @@ if [ "$INSTALLED" != none ] && [ -x "$BIN" ]; then
 		log "прежняя программа не запускается — откатывать не на что"
 	else
 		for dir in $PREV_DIRS; do
-			[ "$(free_kb "$dir")" -ge $((OLD_KB + 4096)) ] || continue
+			# /opt/tmp — тот же накопитель, куда потом распакуется новая версия: места нужно и на неё.
+			room=$((OLD_KB + 4096))
+			[ "$dir" = /opt/tmp ] && room=$((OLD_KB + ${NEW_KB:-0} + 8192))
+			[ "$(free_kb "$dir")" -ge "$room" ] || continue
 			cp "$BIN" "$dir/bloom.prev" 2>> "$LOG" && { PREV="$dir/bloom.prev"; break; }
 			rm -f "$dir/bloom.prev"
 		done
@@ -879,15 +882,25 @@ lan_ip_entware() {
 entware_copy() {
 	E="$X/usr/share/bloom/entware"
 	mkdir -p /opt/sbin "$SHARE" /opt/etc/init.d /opt/etc/ndm/netfilter.d "$DATA" /opt/var/run /opt/var/log || return 1
-	cp "$X/usr/bin/bloom" "$BIN.new" && chmod 755 "$BIN.new" && mv -f "$BIN.new" "$BIN" || return 1
+	# Переносом, а не копией: распаковано на тот же /opt — второй копии программы (23 МБ) место не нужно.
+	mv -f "$X/usr/bin/bloom" "$BIN.new" && chmod 755 "$BIN.new" && mv -f "$BIN.new" "$BIN" || return 1
 	for f in geoip.dat geosite.dat arch restore.sh uninstall.sh; do
 		[ -f "$X/usr/share/bloom/$f" ] || continue
-		cp "$X/usr/share/bloom/$f" "$SHARE/$f" || return 1
+		mv -f "$X/usr/share/bloom/$f" "$SHARE/$f" || return 1
 	done
 	cp "$E/S99bloom" "$INIT" && chmod 755 "$INIT" || return 1
 	cp "$E/netfilter.sh" /opt/etc/ndm/netfilter.d/90-bloom.sh && chmod 755 /opt/etc/ndm/netfilter.d/90-bloom.sh || return 1
 	cp "$E/bloom-off" /opt/sbin/bloom-off && chmod 755 /opt/sbin/bloom-off || return 1
 	chmod 700 "$DATA"
+}
+# Не записалось (кончилось место): обновление — вернуть прежнюю программу, чтобы роутер не остался без Bloom.
+entware_failed() {  # $1 — что не вышло
+	rm -rf "$X" "$BIN.new"
+	if [ -n "$PREV" ] && { [ ! -s "$BIN" ] || ! "$BIN" version >/dev/null 2>&1; }; then
+		{ rm -f "$BIN"; cp "$PREV" "$BIN" && chmod 755 "$BIN"; } >> "$LOG" 2>&1 && service_start &&
+			die "$1 (мало места на накопителе) — вернул прежнюю версию, она работает. Освободите место и повторите"
+	fi
+	fail "$1 (мало места на накопителе?)"
 }
 if [ "$PLATFORM" = entware ]; then
 	if [ -n "$DEPS" ]; then
@@ -910,10 +923,12 @@ if [ "$PLATFORM" = entware ]; then
 	service_stop
 	X="$WORK/x"
 	rm -rf "$X" && mkdir -p "$X"
-	{ gzip -dc "$PKG" | tar -xf - -C "$X"; } >> "$LOG" 2>&1 && [ -s "$X/usr/bin/bloom" ] ||
-		fail "не удалось распаковать архив (мало места на накопителе?)"
+	# Места впритык — старую программу убрать до распаковки (копия для отката — в $PREV).
 	[ "$RM_OLD_BIN" = 1 ] && rm -f "$BIN"
-	entware_copy >> "$LOG" 2>&1 || fail "не удалось записать файлы в /opt (мало места на накопителе?)"
+	{ gzip -dc "$PKG" | tar -xf - -C "$X"; } >> "$LOG" 2>&1 && [ -s "$X/usr/bin/bloom" ] ||
+		entware_failed "не удалось распаковать архив"
+	entware_copy >> "$LOG" 2>&1 || entware_failed "не удалось записать файлы в /opt"
+
 	save_panel_port
 	rm -rf "$X"
 	[ -n "$LOCAL" ] || rm -f "$PKG"

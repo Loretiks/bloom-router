@@ -26,7 +26,7 @@
 </p>
 
 > [!NOTE]
-> **Public test — v0.1.0-beta.5.** Everything was tested in a router emulator; these are the first installs on real
+> **Public test — v0.1.0-beta.6.** Everything was tested in a router emulator; these are the first installs on real
 > routers. Back up the router
 > settings first and keep `bloom-off` in mind — it restores plain internet. Please report results in
 > [Issues](https://github.com/Loretiks/bloom-router/issues), ideally with the report from Diagnostics.
@@ -38,14 +38,22 @@
   WireGuard links and Xray JSON configs. Several subscriptions, expiry and data left, provider messages.
 - Server picker with ping, favourites and hidden servers.
 - **Auto-select:** traffic stays on the fastest live server of the subscription and moves to a backup when a server
-  goes down.
+  goes down. By default it goes by stability: servers are checked every minute, one that often misses checks isn't
+  chosen, and of the rest the lowest average ping wins ("Connection → Server auto-select"; or by ping, as in the app).
+- **Reserve server:** when the main server stops answering and reconnecting doesn't help, Bloom moves to a reserve one
+  (another server, another subscription or auto-select) — at once if the ISP turned on "whitelists". Once the main
+  server is back, Bloom returns to it.
 - Subscriptions refresh on a schedule; if the subscription link can't be reached directly, through the VPN.
 
 **What goes through the VPN**
-- **Devices:** each device is "through VPN" or "direct" (by MAC); new devices get the default mode.
+- **Devices:** each device is "through VPN" or "direct" (by MAC); new devices get the default mode. Each device's
+  VPN traffic this month, and a limit in GB: once used up, the device goes direct until the 1st and doesn't spend the
+  subscription's traffic.
 - **Sites without VPN:** ready profiles ("Russia direct", "Russia direct, no ads", "Only blocked sites through VPN",
   "Only lists and your rules through VPN") and your VPN provider's own profile if it sends one, plus your own rules:
   direct, through VPN, block. While the VPN is on, edits are applied with one button and the VPN reconnects once.
+- **"Through VPN" suggestions:** Bloom notices sites that don't answer directly (the ISP chokes them) and offers to
+  send them through the VPN — with one button, or by itself.
 - **Ready-made lists in one click:** pick from a catalog and the router downloads the list and refreshes it daily —
   [ITDog](https://github.com/itdoginfo/allow-domains), [Tachyon](https://github.com/Dushnilin/tachyon-lists) (160+
   lists), [b4geoip](https://github.com/DanielLavrushin/b4geoip) (subnets of Telegram, Discord, Steam, hosting),
@@ -76,11 +84,19 @@
   the Kill Switch on).
 - **Safe mode:** if the program keeps crashing on start, it comes up without traffic interception — the internet
   works and the panel says what happened.
+- **Settings history:** before changes Bloom keeps a copy of the settings, rules, devices and zapret (last five).
+  Something broke? "Backup → Automatic copies → Restore", or `bloom undo` over SSH.
 
 **Convenience**
 - Light and dark theme, English and Russian. Live speed and traffic, exit IP.
+- **Quick setup** after the first subscription (two questions), and **search** across the panel with Ctrl+K (⌘K).
+- **Telegram bot:** create a bot with @BotFather and paste its token in the panel. The router messages you when the VPN
+  or the internet goes down, the subscription runs out or an update is out; from the chat — `/status`, `/on`, `/off`,
+  `/server`, `/routing`.
 - **Diagnostics:** nine checks (internet, clock, kernel modules, other VPNs on the router, DNS, subscription, VPN,
   traffic interception, memory) and a one-click support report without subscription links, keys or passwords.
+  **Stability** for the last day and week: how many outages, how many minutes without internet through the VPN, how
+  many times Bloom reconnected by itself and why.
 - **Connections:** what's open right now — which device, where to, through the VPN, direct or a section, how much
   was sent; search and a "close connection" button.
 - **Terminal in the panel:** the router's command line right in the browser, no SSH needed. Off by default; works
@@ -121,7 +137,7 @@ without changing anything. Keenetic and Netcraze with stock firmware: beta, via 
 Connect to the router (`ssh root@192.168.1.1`) and run:
 
 ```sh
-wget -O /tmp/install.sh https://github.com/Loretiks/bloom-router/releases/download/v0.1.0-beta.5/install.sh && sh /tmp/install.sh
+wget -O /tmp/install.sh https://github.com/Loretiks/bloom-router/releases/download/v0.1.0-beta.6/install.sh && sh /tmp/install.sh
 ```
 
 If github.com is blocked from the router, fetch the installer from jsDelivr instead — it then uses mirrors on its own:
@@ -143,7 +159,7 @@ Flags (`sh /tmp/install.sh --help`): `-y`, `--dry-run`, `--version v1.0.0`, `--f
 
 Offline: download `install.sh`, `SHA256SUMS` and `bloom-<cpu>-<version>.apk` (or `.ipk` / `.tar.gz`; `<cpu>` is
 `aarch64`, `x86_64`, `armv7`, `mipsel`, `mips` or `riscv64`) from the
-[latest release](https://github.com/Loretiks/bloom-router/releases/tag/v0.1.0-beta.5), copy them to `/tmp` on the router and run
+[latest release](https://github.com/Loretiks/bloom-router/releases/tag/v0.1.0-beta.6), copy them to `/tmp` on the router and run
 `sh /tmp/install.sh --local /tmp/bloom-aarch64-1.0.0.apk`.
 
 Then open **http://192.168.1.1:8090** (or the address the installer printed, or LuCI → Services → Bloom), sign in
@@ -183,7 +199,7 @@ Over SSH into Entware (usually `ssh root@192.168.1.1 -p 222`):
 
 ```sh
 opkg update && opkg install curl
-curl -fsSLo /tmp/install.sh https://github.com/Loretiks/bloom-router/releases/download/v0.1.0-beta.5/install.sh
+curl -fsSLo /tmp/install.sh https://github.com/Loretiks/bloom-router/releases/download/v0.1.0-beta.6/install.sh
 sh /tmp/install.sh
 bloom passwd
 ```
@@ -195,6 +211,17 @@ settings `/opt/etc/bloom/` (`service.conf`: `BLOOM_LAN=br0,br1` to include the g
 The **WireGuard server** on Keenetic is set up in the firmware ("Internet → Other connections → WireGuard"); select
 it in Bloom's "WireGuard server" and its clients go through Bloom like devices at home. **zapret** on Keenetic uses
 iptables (NFQUEUE) and needs the same "Netfilter subsystem kernel modules" component.
+
+**Keenetic web interface on port 443.** Bloom routes its traffic around the firmware rules for this port, and
+Diagnostics warns when 443 is taken. If HTTPS sites still don't open through Bloom (while Bloom's SOCKS works), move
+HTTPS access to the router to another port: "Users and access" — turn HTTPS off, set a port such as 8443, turn it back
+on. Just changing the port may not be enough — the firmware can keep listening on both; the "Port 443 on the router"
+warning in Diagnostics should go away (or `netstat -lnt | grep :443` over SSH prints nothing).
+
+**All cores for networking.** On multi-core Keenetic models one CPU core handles packets from the network cards by
+default, and VPN speed hits its limit. "Connection → Speed → All cores for networking" turns on RPS and RFS across all
+cores; turning it off or stopping Bloom restores the firmware values. On OpenWrt the system does this itself
+(`packet_steering`).
 
 **Is traffic really going through Bloom?** While the VPN is on, the router has iptables rules
 (`iptables-save -t mangle | grep BLOOM`) and a routing rule (`ip rule show`: `fwmark 0xb1 lookup 177`) — with any
@@ -208,6 +235,7 @@ checks every 30 seconds, puts them back and tells you in the panel if they keep 
 bloom off | bloom on          # VPN off (plain internet) / on
 bloom-off                     # emergency: stop everything and restore plain internet
 bloom passwd                  # separate panel password (bloom passwd -d: back to the router password)
+bloom undo                    # restore the settings from before the last series of edits
 bloom port                    # panel address; bloom port 8091 moves the panel to another port
 /etc/init.d/bloom restart     # restart the service
 logread -e bloom | tail -50   # log
@@ -240,7 +268,12 @@ sent to your VPN provider only if you turn it on. The VPN check and the exit IP 
 `cp.cloudflare.com` and `cloudflare.com/cdn-cgi/trace`. zapret is downloaded from GitHub (or a mirror) when you turn it
 on and checked against its SHA-256; "Pick automatically" opens `www.youtube.com` and `discord.com` (and your zapret sites)
 directly. The support report is only made when you press the button and is never sent anywhere by itself. The panel
-terminal is off by default and doesn't work without a panel password.
+terminal is off by default and doesn't work without a panel password. The Telegram bot only works once you paste your
+own bot's token: then the router talks to `api.telegram.org` (through the VPN when it's on) and writes only to the chats
+you linked; the token stays on the router in `/etc/bloom/telegram.json`. When the VPN server doesn't answer, the reserve
+server feature checks directly whether connections to 1.1.1.1, 8.8.8.8, 9.9.9.9 and Yandex addresses (77.88.8.8,
+87.250.250.242) open — that's how it spots "whitelists"; no data is sent. Device traffic and "Through VPN" suggestions
+are counted on the router and go nowhere.
 
 ## License
 
