@@ -26,7 +26,7 @@
 </p>
 
 > [!NOTE]
-> **Public test — v0.1.0-beta.6.** Everything was tested in a router emulator; these are the first installs on real
+> **Public test — v0.1.0-beta.7.** Everything was tested in a router emulator; these are the first installs on real
 > routers. Back up the router
 > settings first and keep `bloom-off` in mind — it restores plain internet. Please report results in
 > [Issues](https://github.com/Loretiks/bloom-router/issues), ideally with the report from Diagnostics.
@@ -49,9 +49,16 @@
 - **Devices:** each device is "through VPN" or "direct" (by MAC); new devices get the default mode. Each device's
   VPN traffic this month, and a limit in GB: once used up, the device goes direct until the 1st and doesn't spend the
   subscription's traffic.
+- **Per-device rules:** up to eight devices with their own set — e.g. a mini-PC: only the Anthropic AI assistant and Telegram through the
+  VPN, everything else direct. Phones with a private (random) MAC: "Recognize by name" moves the rules to the new
+  address. Optionally the device gets the ISP's DNS over DHCP instead of the router's.
+- **New devices in Telegram:** who joined, with which address and how it will go (through the VPN or not).
 - **Sites without VPN:** ready profiles ("Russia direct", "Russia direct, no ads", "Only blocked sites through VPN",
   "Only lists and your rules through VPN") and your VPN provider's own profile if it sends one, plus your own rules:
   direct, through VPN, block. While the VPN is on, edits are applied with one button and the VPN reconnects once.
+  Rules can be ports too: `port:7780-7795`, `tcp:443`, `udp:3478` (games whose servers have no names — direct).
+- **Don't detect the site:** domains whose connections go to the address as is, without detecting the site from the
+  traffic — for programs that break otherwise (Valorant voice, Vivox).
 - **"Through VPN" suggestions:** Bloom notices sites that don't answer directly (the ISP chokes them) and offers to
   send them through the VPN — with one button, or by itself.
 - **Ready-made lists in one click:** pick from a catalog and the router downloads the list and refreshes it daily —
@@ -74,6 +81,8 @@
   geo-unblocking DNS (MagicDNS, Bezmezhau, Dagami, malw.link, WebShift, Zapret DNS) or your own server; "Check speed"
   shows which one answers fastest. **Custom DNS entries:** name → address for the whole network, e.g. `nas.lan` → home
   server.
+- **Two DNS servers at once:** the main one and the first backup are asked in parallel — the faster answer wins (on by
+  default).
 - **Backup DNS:** up to five, in your order. When the main one stops answering, Bloom moves to the first working backup
   and returns to the main one once it answers again.
 
@@ -82,6 +91,11 @@
   connections, reconnects, refreshes the subscription; if the router itself is offline, it leaves the VPN alone.
 - While the VPN server is down, DNS works as without Bloom, so sites that don't need the VPN keep opening (not with
   the Kill Switch on).
+- **Who's to blame:** once a minute Bloom checks from the router, bypassing the VPN, the ISP gateway, a Russian and a
+  foreign address, the VPN server and the internet through the VPN — and says what broke: the ISP, whitelists, the VPN
+  server. Changes for the week are in Diagnostics and in Telegram.
+- **ISP failure:** optionally, while the ISP breaks direct connections and the VPN works, "direct" sites temporarily
+  go through the VPN; once direct connections work again, everything returns by itself.
 - **Safe mode:** if the program keeps crashing on start, it comes up without traffic interception — the internet
   works and the panel says what happened.
 - **Settings history:** before changes Bloom keeps a copy of the settings, rules, devices and zapret (last five).
@@ -109,7 +123,7 @@
 
 ## Requirements
 
-- **OpenWrt 22.03 or newer** (23.05, 24.10, 25.12).
+- **OpenWrt 22.03 or newer** (23.05, 24.10, 25.12); Keenetic/Netcraze and ASUS with Asuswrt-Merlin — beta, via Entware.
 - CPU: **ARM64**, **x86_64**, **ARMv7**, **MIPS** or **RISC-V 64** — check with `uname -m`, see the table below.
 - About **24 MB** of free flash (about **17 MB** for the MIPS builds; routers with 16 MB of flash won't fit),
   **128 MB** of RAM or more, internet access during installation.
@@ -130,14 +144,15 @@ on emulated CPUs, not on real routers. If you try one, please tell us how it wen
 [Issues](https://github.com/Loretiks/bloom-router/issues).
 
 The installer picks the build itself and refuses unsupported CPUs (MIPS64, 32-bit x86, ARMv5/v6, ARM without VFPv3)
-without changing anything. Keenetic and Netcraze with stock firmware: beta, via Entware — [see below](#keenetic-and-netcraze-beta).
+without changing anything. Keenetic and Netcraze with stock firmware: beta, via Entware — [see below](#keenetic-and-netcraze-beta). ASUS with
+Asuswrt-Merlin (and the gnuton fork): beta, via Entware — [see below](#asuswrt-merlin-beta).
 
 ## Install
 
 Connect to the router (`ssh root@192.168.1.1`) and run:
 
 ```sh
-wget -O /tmp/install.sh https://github.com/Loretiks/bloom-router/releases/download/v0.1.0-beta.6/install.sh && sh /tmp/install.sh
+wget -O /tmp/install.sh https://github.com/Loretiks/bloom-router/releases/download/v0.1.0-beta.7/install.sh && sh /tmp/install.sh
 ```
 
 If github.com is blocked from the router, fetch the installer from jsDelivr instead — it then uses mirrors on its own:
@@ -159,7 +174,7 @@ Flags (`sh /tmp/install.sh --help`): `-y`, `--dry-run`, `--version v1.0.0`, `--f
 
 Offline: download `install.sh`, `SHA256SUMS` and `bloom-<cpu>-<version>.apk` (or `.ipk` / `.tar.gz`; `<cpu>` is
 `aarch64`, `x86_64`, `armv7`, `mipsel`, `mips` or `riscv64`) from the
-[latest release](https://github.com/Loretiks/bloom-router/releases/tag/v0.1.0-beta.6), copy them to `/tmp` on the router and run
+[latest release](https://github.com/Loretiks/bloom-router/releases/tag/v0.1.0-beta.7), copy them to `/tmp` on the router and run
 `sh /tmp/install.sh --local /tmp/bloom-aarch64-1.0.0.apk`.
 
 Then open **http://192.168.1.1:8090** (or the address the installer printed, or LuCI → Services → Bloom), sign in
@@ -199,7 +214,7 @@ Over SSH into Entware (usually `ssh root@192.168.1.1 -p 222`):
 
 ```sh
 opkg update && opkg install curl
-curl -fsSLo /tmp/install.sh https://github.com/Loretiks/bloom-router/releases/download/v0.1.0-beta.6/install.sh
+curl -fsSLo /tmp/install.sh https://github.com/Loretiks/bloom-router/releases/download/v0.1.0-beta.7/install.sh
 sh /tmp/install.sh
 bloom passwd
 ```
@@ -228,6 +243,38 @@ cores; turning it off or stopping Bloom restores the firmware values. On OpenWrt
 profile, including "Only lists and your rules through VPN". If they're missing, the firmware removed them: Bloom
 checks every 30 seconds, puts them back and tells you in the panel if they keep disappearing. Easiest: **Diagnostics
 → Device traffic interception** and **Connections**, which show every connection of a laptop and where it goes.
+
+## Asuswrt-Merlin (beta)
+
+On ASUS routers with [Asuswrt-Merlin](https://www.asuswrt-merlin.net) (and the gnuton fork for models like the
+TUF-AX5400) Bloom installs into Entware, as on Keenetic. The firmware stays in charge of DHCP, device names, static
+leases and the ASUS web UI; Bloom intercepts device traffic and DNS.
+
+> **Beta.** Tested in an emulator set up like Merlin (hooks, the firmware's dnsmasq, nvram); not yet on real ASUS
+> routers. If you try it, please send the Diagnostics report in [Issues](https://github.com/Loretiks/bloom-router/issues).
+
+**You need:** Entware on a USB drive (easiest via `amtm`, item `ep`); "Administration → System → **Enable JFFS custom
+scripts and configs**" = Yes (the installer turns it on if needed); Entware architecture `armv7-3.2` (Broadcom
+BCM675x/BCM490x: RT-AX58U, TUF-AX5400, RT-AX86U…) or `aarch64-3.10` — check with `opkg print-architecture`.
+
+```sh
+curl -fsSLo /tmp/install.sh https://github.com/Loretiks/bloom-router/releases/download/v0.1.0-beta.7/install.sh
+sh /tmp/install.sh
+bloom passwd
+```
+
+The panel is at **http://192.168.50.1:8090** (your router's address).
+
+**What Bloom changes in the firmware:** one line tagged `# Bloom` in each of `/jffs/scripts/firewall-start`,
+`nat-start`, `wan-event`, `dnsmasq.postconf` (your own lines stay; missing files are created). The firmware rebuilds
+its firewall several times in a row — Bloom re-adds its rules once, when it's done. The firmware's dnsmasq keeps
+running but asks Bloom instead of the ISP's DNS while Bloom is on; turn Bloom off or remove it and dnsmasq is back to
+normal. Scheduled reboot uses `service reboot`, no `cru` needed. `sh /opt/share/bloom/uninstall.sh` removes Bloom's
+lines from `/jffs/scripts`.
+
+**Moving from XRAYUI:** if XRAYUI is installed, the panel shows "Router → Move from XRAYUI": servers (as an "XRAYUI"
+subscription), direct / proxy / block rules, sniffing exclusions and device modes. "Stop XRAYUI" there stops it and
+turns off its autostart. To bring XRAYUI back: enable its autostart and press Start (or `/jffs/scripts/xrayui start`).
 
 ## Commands and files
 

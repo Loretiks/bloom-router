@@ -70,7 +70,7 @@ ARCH_OPT=""
 FORMAT=auto
 # Выпуск по умолчанию. Пока обычных выпусков нет — открытый тест (pre-release: releases/latest на него не указывает).
 # С первым обычным выпуском — снова latest.
-TAG=v0.1.0-beta.6
+TAG=v0.1.0-beta.7
 PROXY=""
 CUSTOM_MIRRORS=""
 LOCAL=""
@@ -133,9 +133,13 @@ elif [ -x /opt/bin/opkg ] && [ -d /opt/etc ]; then
 	export PATH="/opt/sbin:/opt/bin:$PATH"
 	WORK=/opt/tmp/bloom-install  # на накопителе: /tmp у Keenetic — небольшая оперативная память
 else
-	die "это не OpenWrt и не Entware. Bloom для роутеров работает на OpenWrt 22.03+, а на Keenetic — через Entware
-  (поставьте Entware на USB-накопитель: https://help.keenetic.com/hc/ru/articles/360021214160)"
+	die "это не OpenWrt и не Entware. Bloom для роутеров работает на OpenWrt 22.03+, а на Keenetic и Asuswrt-Merlin —
+  через Entware (на Keenetic: https://help.keenetic.com/hc/ru/articles/360021214160, на Merlin — через amtm)"
 fi
+# Asuswrt-Merlin (и форк gnuton): Entware на USB, свои скрипты прошивки — /jffs/scripts, настройки — nvram.
+MERLIN=0
+[ "$PLATFORM" = entware ] && [ -d /jffs ] && { [ -f /usr/sbin/helper.sh ] || [ -x /bin/nvram ]; } && MERLIN=1
+MERLIN_HOOKS="firewall-start nat-start wan-event dnsmasq.postconf"
 
 PM=""
 if [ "$PLATFORM" = entware ]; then
@@ -171,6 +175,36 @@ pm_hint() {  # как поставить пакеты вручную — для 
 		opkg) echo "opkg update && opkg install $*" ;;
 		*) echo "поставьте $*" ;;
 	esac
+}
+
+# Asuswrt-Merlin: строка-вызов Bloom в хуках /jffs/scripts — сразу после #!/bin/sh (в конец нельзя: скрипт может
+# закончиться на exit). Повторно не дописывается; remove — убрать строки (файл, где кроме них ничего, — целиком).
+merlin_hooks() {  # install | remove
+	for h in $MERLIN_HOOKS; do
+		f=/jffs/scripts/$h
+		if [ "$1" = remove ]; then
+			[ -f "$f" ] && grep -q 'bloom/merlin-hook.sh' "$f" || continue
+			sed -i '/bloom\/merlin-hook.sh/d' "$f"
+			[ -z "$(grep -v '^#!' "$f" | tr -d ' \t\n')" ] && rm -f "$f"
+			continue
+		fi
+		mkdir -p /jffs/scripts || return 1
+		line="[ -x $SHARE/merlin-hook.sh ] && $SHARE/merlin-hook.sh $h \"\$@\" # Bloom"
+		if ! grep -q 'bloom/merlin-hook.sh' "$f" 2>/dev/null; then
+			if [ -s "$f" ]; then
+				awk -v l="$line" 'NR == 1 && /^#!/ { print; print l; next } NR == 1 { print "#!/bin/sh"; print l } { print }' "$f" > "$f.bloom" &&
+					cat "$f.bloom" > "$f" && rm -f "$f.bloom" || return 1
+			else
+				printf '#!/bin/sh\n%s\n' "$line" > "$f" || return 1
+			fi
+		fi
+		chmod 755 "$f" || return 1
+	done
+	# Без «Enable JFFS custom scripts and configs» прошивка хуки не вызывает (amtm для Entware включает её сам).
+	if [ "$(nvram get jffs2_scripts 2>/dev/null)" != 1 ]; then
+		nvram set jffs2_scripts=1 && nvram commit && say "Включил в прошивке «JFFS custom scripts» (nvram jffs2_scripts=1) — без неё хуки Bloom не работают"
+	fi
+	return 0
 }
 
 # Вернуть обычный интернет (неудачная установка, удаление): restore.sh из новой или старой версии, а если их нет —
@@ -246,6 +280,7 @@ if [ "$UNINSTALL" = 1 ]; then
 		fi
 		# Скрипта удаления нет (повреждённая установка) — через менеджер пакетов и вручную.
 		net_restore
+		[ "$MERLIN" = 1 ] && merlin_hooks remove
 		if [ "$PLATFORM" = entware ]; then
 			rm -f /opt/sbin/bloom /opt/sbin/bloom-off /opt/etc/init.d/S99bloom /opt/etc/ndm/netfilter.d/90-bloom.sh \
 				/opt/var/run/bloom.pid /opt/var/run/bloom-daemon.pid /opt/var/run/bloom.stopping
@@ -303,6 +338,12 @@ if [ "$PLATFORM" = entware ]; then
 		aarch64-*) DETECTED=aarch64 ;;
 		mipsel-*) DETECTED=mipsel ;;
 		mips-*) DETECTED=mips ;;
+		# ARMv7 (Asuswrt-Merlin на Broadcom: armv7-3.2). Сборка своя, статическая — ABI Entware ей не важен, нужен
+		# только блок плавающей точки VFPv3. Ядро 2.6 (armv7-2.6) программам на Rust уже не подходит.
+		armv7-2.6) CPU_PROBLEM="ядро Linux $(uname -r) слишком старое (нужно 3.2 или новее) — у Merlin такие ядра у роутеров до 2015 года" ;;
+		armv7*|armv7sf*)
+			if grep -qwE 'vfpv3|vfpv3d16|vfpv4' /proc/cpuinfo 2>/dev/null; then DETECTED=armv7
+			else CPU_PROBLEM="процессор ARM без блока плавающей точки (VFPv3) — $CPU — пока не поддерживается"; fi ;;
 		*) CPU_PROBLEM="Entware для процессора ${CPU:-$(uname -m)} пока не поддерживается" ;;
 	esac
 else
@@ -339,7 +380,7 @@ if [ -n "$ARCH_OPT" ]; then
 	[ "$ARCH" != "$DETECTED" ] && warn "выбран процессор $ARCH, а у роутера ${DETECTED:-$CPU} — программа может не запуститься"
 else
 	if [ -z "$DETECTED" ] && [ "$PLATFORM" = entware ]; then
-		die "$CPU_PROBLEM. Для Entware есть сборки: mipsel-3.4 (Keenetic на MT7621 и др.), mips-3.4, aarch64-3.10."
+		die "$CPU_PROBLEM. Для Entware есть сборки: mipsel-3.4 (Keenetic на MT7621 и др.), mips-3.4, aarch64-3.10, armv7-3.2 (Asuswrt-Merlin)."
 	fi
 	[ -n "$DETECTED" ] || die "$CPU_PROBLEM. Есть сборки для: ARM64 (aarch64), x86_64, ARMv7, MIPS (mipsel — MT7621, mips — Qualcomm), RISC-V 64."
 	ARCH=$DETECTED
@@ -372,6 +413,10 @@ ext_of() { case "$1" in tar) echo tar.gz ;; *) echo "$1" ;; esac; }
 
 if [ "$PLATFORM" = entware ]; then
 	OS_NAME="Entware ($(uname -s) $(uname -r))"
+	if [ "$MERLIN" = 1 ]; then
+		fw="$(nvram get productid 2>/dev/null) $(nvram get firmver 2>/dev/null).$(nvram get buildno 2>/dev/null)_$(nvram get extendno 2>/dev/null)"
+		OS_NAME="Asuswrt-Merlin ${fw% _}, $OS_NAME"
+	fi
 	say "Роутер: $OS_NAME, процессор $CPU → сборка $ARCH, архив tar.gz в /opt"
 else
 	OS_NAME=$(. /etc/openwrt_release; echo "$DISTRIB_DESCRIPTION")
@@ -412,6 +457,9 @@ if command -v iptables-save >/dev/null 2>&1 &&
 fi
 if [ -n "$CONFLICTS$TPROXY_TABLES" ]; then
 	if [ "$PLATFORM" = entware ]; then stop_hint="/opt/etc/init.d/S<NN><имя> stop"; else stop_hint="/etc/init.d/<имя> stop && /etc/init.d/<имя> disable"; fi
+	# XRAYUI (Merlin): его настройки Bloom перенесёт сам, и остановит его оттуда же.
+	[ -x /jffs/scripts/xrayui ] && stop_hint="XRAYUI: после установки — панель Bloom, «Роутер → Перенос из XRAYUI» (перенести настройки и остановить его)
+  или сейчас: /jffs/scripts/xrayui stop"
 	warn "на роутере работает другой прокси или обход блокировок:${CONFLICTS:+$CONFLICTS}${TPROXY_TABLES:+ (перехват: $TPROXY_TABLES)}.
   Он тоже перехватывает трафик и DNS — вместе с Bloom интернет может пропасть. Лучше остановить его:
   $stop_hint"
@@ -727,7 +775,9 @@ if [ "$DRY" = 1 ]; then
 	esac
 	say "  - файл: $(basename "$PKG"), формат $FMT, займёт ~$((NEW_KB / 1024)) МБ (свободно $((FLASH_FREE / 1024)) МБ)"
 	[ -n "$NEW_PANEL_PORT" ] && say "  - панель на порту $NEW_PANEL_PORT: $PANEL_PORT занят $(owner_text "$owner")"
-	if [ "$PLATFORM" = entware ]; then
+	if [ "$MERLIN" = 1 ]; then
+		say "  - программа: $BIN, служба: $INIT (запуск при загрузке — rc.unslung), хуки Merlin в /jffs/scripts: $MERLIN_HOOKS"
+	elif [ "$PLATFORM" = entware ]; then
 		say "  - программа: $BIN, служба: $INIT (запуск при загрузке — rc.unslung), хук Keenetic: /opt/etc/ndm/netfilter.d/90-bloom.sh"
 	fi
 	say "  - включить автозапуск и запустить службу"
@@ -871,7 +921,7 @@ verify_new() {
 	rm -f "$PREV"
 }
 
-# Entware: зависимости, файлы в /opt, служба S99bloom и хук Keenetic.
+# Entware: зависимости, файлы в /opt, служба S99bloom и хук Keenetic (на Merlin — хуки /jffs/scripts).
 lan_ip_entware() {
 	for i in $(echo "${BLOOM_LAN:-br0 br-lan}" | tr ',' ' '); do
 		a=$(ip -4 -o addr show dev "$i" 2>/dev/null | awk '{ print $4; exit }' | cut -d/ -f1)
@@ -881,7 +931,8 @@ lan_ip_entware() {
 }
 entware_copy() {
 	E="$X/usr/share/bloom/entware"
-	mkdir -p /opt/sbin "$SHARE" /opt/etc/init.d /opt/etc/ndm/netfilter.d "$DATA" /opt/var/run /opt/var/log || return 1
+	mkdir -p /opt/sbin "$SHARE" /opt/etc/init.d "$DATA" /opt/var/run /opt/var/log || return 1
+	[ "$MERLIN" = 1 ] || mkdir -p /opt/etc/ndm/netfilter.d || return 1
 	# Переносом, а не копией: распаковано на тот же /opt — второй копии программы (23 МБ) место не нужно.
 	mv -f "$X/usr/bin/bloom" "$BIN.new" && chmod 755 "$BIN.new" && mv -f "$BIN.new" "$BIN" || return 1
 	for f in geoip.dat geosite.dat arch restore.sh uninstall.sh; do
@@ -889,7 +940,12 @@ entware_copy() {
 		mv -f "$X/usr/share/bloom/$f" "$SHARE/$f" || return 1
 	done
 	cp "$E/S99bloom" "$INIT" && chmod 755 "$INIT" || return 1
-	cp "$E/netfilter.sh" /opt/etc/ndm/netfilter.d/90-bloom.sh && chmod 755 /opt/etc/ndm/netfilter.d/90-bloom.sh || return 1
+	if [ "$MERLIN" = 1 ]; then
+		cp "$E/merlin-hook.sh" "$SHARE/merlin-hook.sh" && chmod 755 "$SHARE/merlin-hook.sh" || return 1
+		merlin_hooks install || return 1
+	else
+		cp "$E/netfilter.sh" /opt/etc/ndm/netfilter.d/90-bloom.sh && chmod 755 /opt/etc/ndm/netfilter.d/90-bloom.sh || return 1
+	fi
 	cp "$E/bloom-off" /opt/sbin/bloom-off && chmod 755 /opt/sbin/bloom-off || return 1
 	chmod 700 "$DATA"
 }
@@ -948,8 +1004,12 @@ if [ "$PLATFORM" = entware ]; then
 		say ""
 		say "ВАЖНО: задайте свой пароль панели:"
 		say "  bloom passwd"
-		say "Без него вход в панель — по паролю root Entware (на Keenetic по умолчанию — общеизвестный «keenetic»),"
-		say "а если его нет — панель открыта всем в домашней сети."
+		if [ "$MERLIN" = 1 ]; then
+			say "Без него вход в панель — по паролю администратора роутера (как в веб-интерфейсе ASUS)."
+		else
+			say "Без него вход в панель — по паролю root Entware (на Keenetic по умолчанию — общеизвестный «keenetic»),"
+			say "а если его нет — панель открыта всем в домашней сети."
+		fi
 		say ""
 	fi
 	say "Аварийно вернуть обычный интернет: bloom-off"
