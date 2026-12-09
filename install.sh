@@ -70,13 +70,23 @@ ARCH_OPT=""
 FORMAT=auto
 # Выпуск по умолчанию. Пока обычных выпусков нет — открытый тест (pre-release: releases/latest на него не указывает).
 # С первым обычным выпуском — снова latest.
-TAG=v0.1.0-beta.8
+TAG=v0.1.0-beta.9
 PROXY=""
 CUSTOM_MIRRORS=""
 LOCAL=""
 UNINSTALL=0
 PURGE=0
 
+# Есть ли программа: ищем в PATH сами — busybox 1.25 на Asuswrt-Merlin собран без встроенной `command`.
+have() {
+	case "$1" in */*) [ -f "$1" ] && [ -x "$1" ]; return ;; esac
+	_have_ifs=$IFS; IFS=:
+	for _have_d in $PATH; do
+		if [ -f "${_have_d:-.}/$1" ] && [ -x "${_have_d:-.}/$1" ]; then IFS=$_have_ifs; return 0; fi
+	done
+	IFS=$_have_ifs
+	return 1
+}
 need_value() { [ -n "$2" ] || die "после $1 нужно значение (sh install.sh --help)"; }
 while [ $# -gt 0 ]; do
 	case "$1" in
@@ -144,9 +154,9 @@ MERLIN_HOOKS="firewall-start nat-start wan-event dnsmasq.postconf"
 PM=""
 if [ "$PLATFORM" = entware ]; then
 	PM=opkg  # Entware: только его opkg
-elif command -v apk >/dev/null 2>&1 && apk --version 2>/dev/null | grep -q 'apk-tools 3'; then
+elif have apk && apk --version 2>/dev/null | grep -q 'apk-tools 3'; then
 	PM=apk
-elif command -v opkg >/dev/null 2>&1; then
+elif have opkg; then
 	PM=opkg
 fi
 pm_has() {
@@ -215,7 +225,7 @@ net_restore() {
 	done
 	[ -f "$INIT" ] && "$INIT" stop >> "$LOG" 2>&1
 	[ -x "$BIN" ] && "$BIN" cleanup >> "$LOG" 2>&1
-	command -v nft >/dev/null 2>&1 && nft delete table inet bloom >/dev/null 2>&1
+	have nft && nft delete table inet bloom >/dev/null 2>&1
 	for family in -4 -6; do
 		n=0
 		while [ $n -lt 32 ] && ip "$family" rule del fwmark 0xb1 lookup 177 >/dev/null 2>&1; do n=$((n + 1)); done
@@ -309,10 +319,10 @@ if [ "$UNINSTALL" = 1 ]; then
 fi
 
 if [ "$PLATFORM" = openwrt ]; then
-	if [ ! -x /sbin/fw4 ] || ! command -v nft >/dev/null 2>&1; then
+	if [ ! -x /sbin/fw4 ] || ! have nft; then
 		die "нужен OpenWrt 22.03 или новее (межсетевой экран fw4 и nftables), а здесь $(. /etc/openwrt_release; echo "$DISTRIB_DESCRIPTION")"
 	fi
-elif ! command -v nft >/dev/null 2>&1; then
+elif ! have nft; then
 	# Keenetic: перехват — через iptables; модули ядра для него даёт компонент прошивки (программа грузит их сама).
 	missing=""
 	for m in xt_TPROXY xt_socket xt_set; do has_kmod "$m" || missing="$missing $m"; done
@@ -320,11 +330,11 @@ elif ! command -v nft >/dev/null 2>&1; then
   «Изменить набор компонентов» → включите «Модули ядра подсистемы Netfilter» (для IPv6 — ещё «Протокол IPv6»),
   обновите прошивку с ними и запустите установку снова"
 fi
-if ! command -v sha256sum >/dev/null 2>&1 && [ "$PLATFORM" = entware ]; then
+if ! have sha256sum && [ "$PLATFORM" = entware ]; then
 	say "Ставлю sha256sum для проверки файлов (coreutils-sha256sum)…"
 	{ pm_update && pm_add coreutils-sha256sum; } >/dev/null 2>&1
 fi
-command -v sha256sum >/dev/null 2>&1 || die "нет sha256sum — без проверки контрольной суммы ставить нельзя"
+have sha256sum || die "нет sha256sum — без проверки контрольной суммы ставить нельзя"
 
 # --- процессор --------------------------------------------------------------------------------------------------
 
@@ -451,7 +461,7 @@ done
 TPROXY_TABLES=$(nft list ruleset 2>/dev/null |
 	awk '/^table / { t = $2 " " $3 } /tproxy/ && t != "inet bloom" && !seen[t]++ { printf "%s%s", sep, t; sep = ", " }')
 # iptables (Keenetic: XKeen, sing-box и др.): TPROXY не в наших цепочках BLOOM_*.
-if command -v iptables-save >/dev/null 2>&1 &&
+if have iptables-save &&
 	iptables-save -t mangle 2>/dev/null | grep -- '-j TPROXY' | grep -qv '^-A BLOOM_'; then
 	TPROXY_TABLES="${TPROXY_TABLES:+$TPROXY_TABLES, }iptables mangle"
 fi
@@ -512,7 +522,7 @@ trap 'cleanup_work; exit 1' INT TERM
 
 DL=""
 if [ -n "$PROXY" ]; then
-	if command -v curl >/dev/null 2>&1; then
+	if have curl; then
 		DL=curl
 	else
 		case "$PROXY" in
@@ -525,7 +535,7 @@ if [ -n "$PROXY" ]; then
 fi
 if [ -z "$DL" ]; then
 	if [ "$PLATFORM" = entware ]; then tools="curl wget uclient-fetch"; else tools="uclient-fetch wget curl"; fi
-	for tool in $tools; do command -v "$tool" >/dev/null 2>&1 && { DL=$tool; break; }; done
+	for tool in $tools; do have "$tool" && { DL=$tool; break; }; done
 fi
 [ -n "$DL" ] || [ -n "$LOCAL" ] || die "нечем скачивать: нет ни uclient-fetch, ни wget, ни curl"
 
@@ -626,7 +636,7 @@ src_name() { if [ "$1" = direct ]; then echo github.com; else echo "$1" | sed 's
 check_signature() {  # SHA256SUMS SHA256SUMS.sig
 	[ -n "$SIGN_KEY" ] || return 0
 	[ -s "$2" ] || die "нет подписи SHA256SUMS.sig — без неё ставить нельзя"
-	if ! command -v usign >/dev/null 2>&1; then
+	if ! have usign; then
 		say "Ставлю usign для проверки подписи…"
 		{ pm_update && pm_add usign; } || die "нет usign для проверки подписи ($(pm_hint usign))"
 	fi
@@ -752,7 +762,7 @@ DEPS=""
 if [ "$PLATFORM" = openwrt ]; then
 	has_kmod nft_tproxy || KMODS="$KMODS kmod-nft-tproxy"
 	has_kmod nft_socket || KMODS="$KMODS kmod-nft-socket"
-elif ! command -v nft >/dev/null 2>&1; then
+elif ! have nft; then
 	found() { for d in /opt/sbin /usr/sbin /sbin /usr/bin /bin; do [ -x "$d/$1" ] && return 0; done; return 1; }
 	found iptables || found iptables-legacy || DEPS="$DEPS iptables"
 	found ipset || DEPS="$DEPS ipset"

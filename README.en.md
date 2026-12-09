@@ -26,7 +26,7 @@
 </p>
 
 > [!NOTE]
-> **Public test — v0.1.0-beta.8.** Everything was tested in a router emulator; these are the first installs on real
+> **Public test — v0.1.0-beta.9.** Everything was tested in a router emulator; these are the first installs on real
 > routers. Back up the router
 > settings first and keep `bloom-off` in mind — it restores plain internet. Please report results in
 > [Issues](https://github.com/Loretiks/bloom-router/issues), ideally with the report from Diagnostics.
@@ -159,7 +159,7 @@ Asuswrt-Merlin (and the gnuton fork): beta, via Entware — [see below](#asuswrt
 Connect to the router (`ssh root@192.168.1.1`) and run:
 
 ```sh
-wget -O /tmp/install.sh https://github.com/Loretiks/bloom-router/releases/download/v0.1.0-beta.8/install.sh && sh /tmp/install.sh
+wget -O /tmp/install.sh https://github.com/Loretiks/bloom-router/releases/download/v0.1.0-beta.9/install.sh && sh /tmp/install.sh
 ```
 
 If github.com is blocked from the router, fetch the installer from jsDelivr instead — it then uses mirrors on its own:
@@ -181,7 +181,7 @@ Flags (`sh /tmp/install.sh --help`): `-y`, `--dry-run`, `--version v1.0.0`, `--f
 
 Offline: download `install.sh`, `SHA256SUMS` and `bloom-<cpu>-<version>.apk` (or `.ipk` / `.tar.gz`; `<cpu>` is
 `aarch64`, `x86_64`, `armv7`, `mipsel`, `mips` or `riscv64`) from the
-[latest release](https://github.com/Loretiks/bloom-router/releases/tag/v0.1.0-beta.8), copy them to `/tmp` on the router and run
+[latest release](https://github.com/Loretiks/bloom-router/releases/tag/v0.1.0-beta.9), copy them to `/tmp` on the router and run
 `sh /tmp/install.sh --local /tmp/bloom-aarch64-1.0.0.apk`.
 
 Then open **http://192.168.1.1:8090** (or the address the installer printed, or LuCI → Services → Bloom), sign in
@@ -221,7 +221,7 @@ Over SSH into Entware (usually `ssh root@192.168.1.1 -p 222`):
 
 ```sh
 opkg update && opkg install curl
-curl -fsSLo /tmp/install.sh https://github.com/Loretiks/bloom-router/releases/download/v0.1.0-beta.8/install.sh
+curl -fsSLo /tmp/install.sh https://github.com/Loretiks/bloom-router/releases/download/v0.1.0-beta.9/install.sh
 sh /tmp/install.sh
 bloom passwd
 ```
@@ -265,7 +265,7 @@ scripts and configs**" = Yes (the installer turns it on if needed); Entware arch
 BCM675x/BCM490x: RT-AX58U, TUF-AX5400, RT-AX86U…) or `aarch64-3.10` — check with `opkg print-architecture`.
 
 ```sh
-curl -fsSLo /tmp/install.sh https://github.com/Loretiks/bloom-router/releases/download/v0.1.0-beta.8/install.sh
+curl -fsSLo /tmp/install.sh https://github.com/Loretiks/bloom-router/releases/download/v0.1.0-beta.9/install.sh
 sh /tmp/install.sh
 bloom passwd
 ```
@@ -282,6 +282,10 @@ lines from `/jffs/scripts`.
 **Moving from XRAYUI:** if XRAYUI is installed, the panel shows "Router → Move from XRAYUI": servers (as an "XRAYUI"
 subscription), direct / proxy / block rules, sniffing exclusions and device modes. "Stop XRAYUI" there stops it and
 turns off its autostart. To bring XRAYUI back: enable its autostart and press Start (or `/jffs/scripts/xrayui start`).
+`geosite:` categories missing from Bloom's geo data (google, anthropic, discord, meta…) become ready-made lists: the
+ITDog list of the same service or the category itself from XRAYUI's geo files on the router. Rules by device address
+become per-device rules. While XRAYUI runs, Bloom won't turn the VPN on by itself — it first offers to move the
+settings and stop XRAYUI.
 
 ## Commands and files
 

@@ -29,7 +29,7 @@
 </p>
 
 > [!NOTE]
-> **Открытый тест — v0.1.0-beta.8.** Всё проверено в эмуляторе роутера; на настоящих роутерах это первые
+> **Открытый тест — v0.1.0-beta.9.** Всё проверено в эмуляторе роутера; на настоящих роутерах это первые
 > установки. Перед установкой сохраните настройки роутера (LuCI → Система → Резервное копирование) и держите под
 > рукой команду `bloom-off` — она возвращает обычный интернет. Что получилось и что нет — пишите в
 > [Issues](https://github.com/Loretiks/bloom-router/issues), лучше с отчётом из «Диагностики».
@@ -242,7 +242,7 @@ ssh root@192.168.1.1
 Скопируйте и выполните на роутере:
 
 ```sh
-wget -O /tmp/install.sh https://github.com/Loretiks/bloom-router/releases/download/v0.1.0-beta.8/install.sh && sh /tmp/install.sh
+wget -O /tmp/install.sh https://github.com/Loretiks/bloom-router/releases/download/v0.1.0-beta.9/install.sh && sh /tmp/install.sh
 ```
 
 Если github.com с роутера не открывается, возьмите установщик с jsDelivr — дальше он сам пойдёт через зеркала:
@@ -309,7 +309,7 @@ sh /tmp/install.sh --help
 **Прокси.** `sh /tmp/install.sh --proxy http://192.168.1.10:3128` — например, прокси на компьютере в той же сети.
 Для `socks5h://` нужен `curl` (`apk add curl` или `opkg install curl`).
 
-**С компьютера.** Скачайте из [последнего выпуска](https://github.com/Loretiks/bloom-router/releases/tag/v0.1.0-beta.8)
+**С компьютера.** Скачайте из [последнего выпуска](https://github.com/Loretiks/bloom-router/releases/tag/v0.1.0-beta.9)
 `install.sh`, `SHA256SUMS` и пакет для вашего процессора и прошивки:
 
 | Прошивка | Файл |
@@ -407,7 +407,7 @@ sh /usr/share/bloom/uninstall.sh --purge    # удалить вместе с н�
 
 ```sh
 opkg update && opkg install curl
-curl -fsSLo /tmp/install.sh https://github.com/Loretiks/bloom-router/releases/download/v0.1.0-beta.8/install.sh
+curl -fsSLo /tmp/install.sh https://github.com/Loretiks/bloom-router/releases/download/v0.1.0-beta.9/install.sh
 sh /tmp/install.sh
 bloom passwd
 ```
@@ -476,7 +476,7 @@ TUF-AX5400) Bloom ставится в Entware — как на Keenetic. Прош
 **Установка** — по SSH в роутер (логин и пароль — как в веб-интерфейсе ASUS):
 
 ```sh
-curl -fsSLo /tmp/install.sh https://github.com/Loretiks/bloom-router/releases/download/v0.1.0-beta.8/install.sh
+curl -fsSLo /tmp/install.sh https://github.com/Loretiks/bloom-router/releases/download/v0.1.0-beta.9/install.sh
 sh /tmp/install.sh
 bloom passwd
 ```
@@ -497,7 +497,10 @@ bloom passwd
 (подпиской «XRAYUI»), правила «напрямую / через VPN / блок», исключения sniffing и режимы устройств — в Bloom. Ссылки
 серверов в отчёты не попадают. Два перехвата трафика мешают друг другу — там же кнопка «Остановить XRAYUI»: его xray и
 правила перехвата убираются, автозапуск выключается. Вернуть XRAYUI: включите у него автозапуск и нажмите «Start» (или
-`/jffs/scripts/xrayui start`).
+`/jffs/scripts/xrayui start`). Категории `geosite:`, которых нет в гео-базе Bloom (google, anthropic, discord, meta…),
+переносятся готовыми списками: ITDog того же сервиса или сама категория из гео-файлов XRAYUI на роутере. Правила по
+адресу устройства становятся правилами устройства в «Устройствах». Пока XRAYUI работает, Bloom не включит VPN сам —
+сначала предложит перенести настройки и выключить XRAYUI.
 
 **Если что-то не так** — «Диагностика»: проверка «Скрипты прошивки (Merlin)» покажет, выключены ли JFFS-скрипты или
 пропали строки Bloom, проверка DNS — работает ли dnsmasq с настройками Bloom. `bloom-off` — аварийно вернуть обычный
