@@ -69,9 +69,8 @@ YES=0
 DRY=0
 ARCH_OPT=""
 FORMAT=auto
-# Выпуск по умолчанию. Пока обычных выпусков нет — открытый тест (pre-release: releases/latest на него не указывает).
-# С первым обычным выпуском — снова latest.
-TAG=v0.1.0-beta.10
+# Выпуск по умолчанию — последний обычный (releases/latest; тестовые выпуски — через --version).
+TAG=latest
 PROXY=""
 CUSTOM_MIRRORS=""
 LOCAL=""

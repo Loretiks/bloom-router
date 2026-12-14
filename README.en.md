@@ -26,9 +26,9 @@
 </p>
 
 > [!NOTE]
-> **Public test — v0.1.0-beta.10.** Everything was tested in a router emulator; these are the first installs on real
-> routers. Back up the router
-> settings first and keep `bloom-off` in mind — it restores plain internet. Please report results in
+> **v0.1.0 — the first stable release.** After ten public tests Bloom runs for testers on OpenWrt (Xiaomi AX3000T,
+> Cudy TR3000, netis NX32U and others) and on Keenetic (Viva, Skipper DSL). Back up the router settings first and keep
+> `bloom-off` in mind — it restores plain internet. Please report results in
 > [Issues](https://github.com/Loretiks/bloom-router/issues), ideally with the report from Diagnostics.
 
 ## Features
@@ -164,7 +164,7 @@ Asuswrt-Merlin (and the gnuton fork): beta, via Entware — [see below](#asuswrt
 Connect to the router (`ssh root@192.168.1.1`) and run:
 
 ```sh
-wget -O /tmp/install.sh https://github.com/Loretiks/bloom-router/releases/download/v0.1.0-beta.10/install.sh && sh /tmp/install.sh
+wget -O /tmp/install.sh https://github.com/Loretiks/bloom-router/releases/latest/download/install.sh && sh /tmp/install.sh
 ```
 
 If github.com is blocked from the router, fetch the installer from jsDelivr instead — it then uses mirrors on its own:
@@ -187,7 +187,7 @@ Flags (`sh /tmp/install.sh --help`): `-y`, `--dry-run`, `--version v1.0.0`, `--f
 
 Offline: download `install.sh`, `SHA256SUMS` and `bloom-<cpu>-<version>.apk` (or `.ipk` / `.tar.gz`; `<cpu>` is
 `aarch64`, `x86_64`, `armv7`, `mipsel`, `mips` or `riscv64`) from the
-[latest release](https://github.com/Loretiks/bloom-router/releases/tag/v0.1.0-beta.10), copy them to `/tmp` on the router and run
+[latest release](https://github.com/Loretiks/bloom-router/releases/latest), copy them to `/tmp` on the router and run
 `sh /tmp/install.sh --local /tmp/bloom-aarch64-1.0.0.apk`.
 
 Then open **http://192.168.1.1:8090** (or the address the installer printed, or LuCI → Services → Bloom), sign in
@@ -218,8 +218,9 @@ images (Attended Sysupgrade, `owut`), leave `bloom` out of the package list: it 
 ## Keenetic and Netcraze (beta)
 
 On stock Keenetic / Netcraze firmware Bloom installs into Entware (the package system on a USB drive); the panel and
-everything else work as on OpenWrt. **Beta:** tested in an emulator set up like Keenetic on ARM64, not yet on real
-Keenetic hardware; the MIPS builds (most Keenetic models) install but haven't been tested under Entware yet.
+everything else work as on OpenWrt. **Beta:** runs for testers on Keenetic Viva (NC-1913) and Skipper DSL (KN-2112)
+with KeeneticOS 5.0x — the MIPS build under Entware; ARM64 was tested in an emulator. Other models — please tell us
+how it went.
 
 You need Entware on a USB drive (Keenetic's official guide), the **"Open packages support"** and **"Netfilter subsystem
 kernel modules"** components, and an Entware architecture of `aarch64`, `mipsel` or `mips` (`opkg print-architecture`).
@@ -227,7 +228,7 @@ Over SSH into Entware (usually `ssh root@192.168.1.1 -p 222`):
 
 ```sh
 opkg update && opkg install curl
-curl -fsSLo /tmp/install.sh https://github.com/Loretiks/bloom-router/releases/download/v0.1.0-beta.10/install.sh
+curl -fsSLo /tmp/install.sh https://github.com/Loretiks/bloom-router/releases/latest/download/install.sh
 sh /tmp/install.sh
 bloom passwd
 ```
@@ -264,15 +265,16 @@ On ASUS routers with [Asuswrt-Merlin](https://www.asuswrt-merlin.net) (and the g
 TUF-AX5400) Bloom installs into Entware, as on Keenetic. The firmware stays in charge of DHCP, device names, static
 leases and the ASUS web UI; Bloom intercepts device traffic and DNS.
 
-> **Beta.** Tested in an emulator set up like Merlin (hooks, the firmware's dnsmasq, nvram); not yet on real ASUS
-> routers. If you try it, please send the Diagnostics report in [Issues](https://github.com/Loretiks/bloom-router/issues).
+> **Beta.** Tested in an emulator set up like Merlin (hooks, the firmware's dnsmasq, nvram); on real ASUS routers only
+> the installer has been checked so far. If you try it, please send the Diagnostics report in
+> [Issues](https://github.com/Loretiks/bloom-router/issues).
 
 **You need:** Entware on a USB drive (easiest via `amtm`, item `ep`); "Administration → System → **Enable JFFS custom
 scripts and configs**" = Yes (the installer turns it on if needed); Entware architecture `armv7-3.2` (Broadcom
 BCM675x/BCM490x: RT-AX58U, TUF-AX5400, RT-AX86U…) or `aarch64-3.10` — check with `opkg print-architecture`.
 
 ```sh
-curl -fsSLo /tmp/install.sh https://github.com/Loretiks/bloom-router/releases/download/v0.1.0-beta.10/install.sh
+curl -fsSLo /tmp/install.sh https://github.com/Loretiks/bloom-router/releases/latest/download/install.sh
 sh /tmp/install.sh
 bloom passwd
 ```

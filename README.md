@@ -29,10 +29,11 @@
 </p>
 
 > [!NOTE]
-> **Открытый тест — v0.1.0-beta.10.** Всё проверено в эмуляторе роутера; на настоящих роутерах это первые
-> установки. Перед установкой сохраните настройки роутера (LuCI → Система → Резервное копирование) и держите под
-> рукой команду `bloom-off` — она возвращает обычный интернет. Что получилось и что нет — пишите в
-> [Issues](https://github.com/Loretiks/bloom-router/issues), лучше с отчётом из «Диагностики».
+> **v0.1.0 — первый стабильный выпуск.** После десяти открытых тестов Bloom работает у тестеров на OpenWrt (Xiaomi
+> AX3000T, Cudy TR3000, netis NX32U и других) и на Keenetic (Viva, Skipper DSL). Перед установкой сохраните настройки
+> роутера (LuCI → Система → Резервное копирование) и держите под рукой команду `bloom-off` — она возвращает обычный
+> интернет. Что получилось и что нет — пишите в [Issues](https://github.com/Loretiks/bloom-router/issues), лучше с
+> отчётом из «Диагностики».
 
 ---
 
@@ -247,7 +248,7 @@ ssh root@192.168.1.1
 Скопируйте и выполните на роутере:
 
 ```sh
-wget -O /tmp/install.sh https://github.com/Loretiks/bloom-router/releases/download/v0.1.0-beta.10/install.sh && sh /tmp/install.sh
+wget -O /tmp/install.sh https://github.com/Loretiks/bloom-router/releases/latest/download/install.sh && sh /tmp/install.sh
 ```
 
 Если github.com с роутера не открывается, возьмите установщик с jsDelivr — дальше он сам пойдёт через зеркала:
@@ -318,7 +319,7 @@ sh /tmp/install.sh --help
 **Прокси.** `sh /tmp/install.sh --proxy http://192.168.1.10:3128` — например, прокси на компьютере в той же сети.
 Для `socks5h://` нужен `curl` (`apk add curl` или `opkg install curl`).
 
-**С компьютера.** Скачайте из [последнего выпуска](https://github.com/Loretiks/bloom-router/releases/tag/v0.1.0-beta.10)
+**С компьютера.** Скачайте из [последнего выпуска](https://github.com/Loretiks/bloom-router/releases/latest)
 `install.sh`, `SHA256SUMS` и пакет для вашего процессора и прошивки:
 
 | Прошивка | Файл |
@@ -398,9 +399,9 @@ sh /usr/share/bloom/uninstall.sh --purge    # удалить вместе с н�
 На Keenetic и Netcraze с родной прошивкой Bloom ставится в Entware — систему пакетов на USB-накопителе. Всё
 остальное — панель, подписки, устройства, сайты без VPN — как на OpenWrt.
 
-> **Бета.** Проверено в эмуляторе, настроенном как Keenetic, на процессоре ARM64; на настоящих Keenetic — ещё нет.
-> Сборки для MIPS (на нём большинство моделей Keenetic) установятся, но под Entware ещё не проверялись. Если
-> пробуете — расскажите в [Issues](https://github.com/Loretiks/bloom-router/issues), как прошло.
+> **Бета.** Работает у тестеров на Keenetic Viva (NC-1913) и Skipper DSL (KN-2112) с KeeneticOS 5.0x — сборка для
+> MIPS под Entware; ARM64 проверен в эмуляторе. Другие модели — расскажите в
+> [Issues](https://github.com/Loretiks/bloom-router/issues), как прошло.
 
 **Что нужно**
 
@@ -416,7 +417,7 @@ sh /usr/share/bloom/uninstall.sh --purge    # удалить вместе с н�
 
 ```sh
 opkg update && opkg install curl
-curl -fsSLo /tmp/install.sh https://github.com/Loretiks/bloom-router/releases/download/v0.1.0-beta.10/install.sh
+curl -fsSLo /tmp/install.sh https://github.com/Loretiks/bloom-router/releases/latest/download/install.sh
 sh /tmp/install.sh
 bloom passwd
 ```
@@ -472,8 +473,9 @@ Bloom — открываются), перенесите HTTPS-доступ к р
 TUF-AX5400) Bloom ставится в Entware — как на Keenetic. Прошивка остаётся главной: DHCP, имена устройств, постоянные
 адреса, веб-интерфейс ASUS — её; Bloom перехватывает трафик и DNS устройств.
 
-> **Бета.** Проверено в эмуляторе, настроенном как Merlin (хуки, dnsmasq прошивки, nvram); на настоящих ASUS — ещё
-> нет. Если пробуете — пришлите отчёт из «Диагностики» в [Issues](https://github.com/Loretiks/bloom-router/issues).
+> **Бета.** Проверено в эмуляторе, настроенном как Merlin (хуки, dnsmasq прошивки, nvram); на настоящих ASUS пока
+> проверен только установщик. Если пробуете — пришлите отчёт из «Диагностики» в
+> [Issues](https://github.com/Loretiks/bloom-router/issues).
 
 **Что нужно**
 
@@ -486,7 +488,7 @@ TUF-AX5400) Bloom ставится в Entware — как на Keenetic. Прош
 **Установка** — по SSH в роутер (логин и пароль — как в веб-интерфейсе ASUS):
 
 ```sh
-curl -fsSLo /tmp/install.sh https://github.com/Loretiks/bloom-router/releases/download/v0.1.0-beta.10/install.sh
+curl -fsSLo /tmp/install.sh https://github.com/Loretiks/bloom-router/releases/latest/download/install.sh
 sh /tmp/install.sh
 bloom passwd
 ```
