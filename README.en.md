@@ -26,7 +26,7 @@
 </p>
 
 > [!NOTE]
-> **Public test — v0.1.0-beta.9.** Everything was tested in a router emulator; these are the first installs on real
+> **Public test — v0.1.0-beta.10.** Everything was tested in a router emulator; these are the first installs on real
 > routers. Back up the router
 > settings first and keep `bloom-off` in mind — it restores plain internet. Please report results in
 > [Issues](https://github.com/Loretiks/bloom-router/issues), ideally with the report from Diagnostics.
@@ -69,15 +69,20 @@
   [HaGeZi](https://github.com/hagezi/dns-blocklists) (ads and trackers, from the mild Light to the strict Pro++) or
   your own list by URL. Each goes through the VPN, direct, blocked or into a section; your own rules take priority.
 - **Sections, like Podkop:** your own sites and lists through a server of their own — for example, YouTube through a
-  server in Russia and everything else through the Netherlands. Any server of any subscription, or auto-select.
+  server in Russia and everything else through the Netherlands. Any server of any subscription, auto-select among
+  all servers of a subscription or only the ones you mark (say, three servers for YouTube), or a tunnel of the router
+  itself (AmneziaWG, OpenVPN, the firmware's WireGuard client).
 - **YouTube and Discord without the VPN (zapret):** the built-in [zapret](https://github.com/bol-van/zapret) gets
   around ISP throttling, so these sites go direct and don't use VPN traffic. The router picks the strategy itself
   ("Pick automatically") — separately for YouTube, Discord and your own sites, the fastest one; the running zapret
   stays on (testing goes through a separate queue). Only a page that loaded completely counts: cut off at 16 KB means
   it didn't help. If `nfqws` hangs, Bloom restarts it.
 - **Discord voice through the VPN** with one switch (or direct through zapret).
+- **Torrents direct** with one switch: seeding and downloads bypass the VPN. Bloom recognises them by how a
+  connection starts; what the torrent client encrypts can go through the local proxy in "Everything direct" mode.
 - **WireGuard server:** a phone with the WireGuard app connects home from anywhere and goes online by the same Bloom
-  rules. Each device gets a QR code. Needs a public IP or DDNS. On Keenetic — the firmware's own server.
+  rules. Each device gets a QR code. Needs a public IP or DDNS. On Keenetic — the firmware's own server. Its clients go
+  like other devices, always through the VPN or always direct — your choice.
 - **Direct addresses at full speed:** when the decision only depends on the address, that traffic skips the VPN core
   and uses the router's normal forwarding, hardware offload included.
 - **Kill Switch**, DNS through the VPN with a fallback server (1.1.1.1 ↔ 8.8.8.8), IPv6 and QUIC blocking.
@@ -159,7 +164,7 @@ Asuswrt-Merlin (and the gnuton fork): beta, via Entware — [see below](#asuswrt
 Connect to the router (`ssh root@192.168.1.1`) and run:
 
 ```sh
-wget -O /tmp/install.sh https://github.com/Loretiks/bloom-router/releases/download/v0.1.0-beta.9/install.sh && sh /tmp/install.sh
+wget -O /tmp/install.sh https://github.com/Loretiks/bloom-router/releases/download/v0.1.0-beta.10/install.sh && sh /tmp/install.sh
 ```
 
 If github.com is blocked from the router, fetch the installer from jsDelivr instead — it then uses mirrors on its own:
@@ -171,8 +176,9 @@ wget -O /tmp/install.sh https://cdn.jsdelivr.net/gh/Loretiks/bloom-router@main/i
 The installer checks the firmware, CPU, free space, the router clock and conflicting proxies (Podkop, Passwall,
 SSClash…; zapret and youtubeUnblock don't conflict — they only rewrite outgoing packets). It then downloads the package for your CPU and OpenWrt version: `.apk` for 25.12+, `.ipk` for
 22.03–24.10, or a `.tar.gz` archive. If github.com is unreachable it tries the mirrors `ghfast.top`, `gh-proxy.com`,
-`gh-proxy.org` and `ghproxy.net`. Every file is checked against `SHA256SUMS`, which comes from github.com when it is
-reachable. The new program is test-run **before** anything on the router changes. After that the installer adds
+`gh-proxy.org` and `ghproxy.net`; when Bloom is already installed with the VPN on, it downloads from github.com
+through the VPN (updates from the panel are downloaded by the service itself the same way). Every file is checked
+against `SHA256SUMS`, which comes from github.com when it is reachable. The new program is test-run **before** anything on the router changes. After that the installer adds
 `kmod-nft-tproxy` / `kmod-nft-socket` if missing, installs the package with `apk` / `opkg` and starts the service.
 If anything fails, the router is left with plain internet. The log is in `/tmp/bloom-install.log`.
 
@@ -181,7 +187,7 @@ Flags (`sh /tmp/install.sh --help`): `-y`, `--dry-run`, `--version v1.0.0`, `--f
 
 Offline: download `install.sh`, `SHA256SUMS` and `bloom-<cpu>-<version>.apk` (or `.ipk` / `.tar.gz`; `<cpu>` is
 `aarch64`, `x86_64`, `armv7`, `mipsel`, `mips` or `riscv64`) from the
-[latest release](https://github.com/Loretiks/bloom-router/releases/tag/v0.1.0-beta.9), copy them to `/tmp` on the router and run
+[latest release](https://github.com/Loretiks/bloom-router/releases/tag/v0.1.0-beta.10), copy them to `/tmp` on the router and run
 `sh /tmp/install.sh --local /tmp/bloom-aarch64-1.0.0.apk`.
 
 Then open **http://192.168.1.1:8090** (or the address the installer printed, or LuCI → Services → Bloom), sign in
@@ -221,7 +227,7 @@ Over SSH into Entware (usually `ssh root@192.168.1.1 -p 222`):
 
 ```sh
 opkg update && opkg install curl
-curl -fsSLo /tmp/install.sh https://github.com/Loretiks/bloom-router/releases/download/v0.1.0-beta.9/install.sh
+curl -fsSLo /tmp/install.sh https://github.com/Loretiks/bloom-router/releases/download/v0.1.0-beta.10/install.sh
 sh /tmp/install.sh
 bloom passwd
 ```
@@ -242,7 +248,8 @@ warning in Diagnostics should go away (or `netstat -lnt | grep :443` over SSH pr
 
 **All cores for networking.** On multi-core Keenetic models one CPU core handles packets from the network cards by
 default, and VPN speed hits its limit. "Connection → Speed → All cores for networking" turns on RPS and RFS across all
-cores; turning it off or stopping Bloom restores the firmware values. On OpenWrt the system does this itself
+cores; below the switch you can keep only some cores: on MT7621 (Keenetic Viva and others) one free core is sometimes
+faster than all of them — compare the speed. Turning it off or stopping Bloom restores the firmware values. On OpenWrt the system does this itself
 (`packet_steering`).
 
 **Is traffic really going through Bloom?** While the VPN is on, the router has iptables rules
@@ -265,7 +272,7 @@ scripts and configs**" = Yes (the installer turns it on if needed); Entware arch
 BCM675x/BCM490x: RT-AX58U, TUF-AX5400, RT-AX86U…) or `aarch64-3.10` — check with `opkg print-architecture`.
 
 ```sh
-curl -fsSLo /tmp/install.sh https://github.com/Loretiks/bloom-router/releases/download/v0.1.0-beta.9/install.sh
+curl -fsSLo /tmp/install.sh https://github.com/Loretiks/bloom-router/releases/download/v0.1.0-beta.10/install.sh
 sh /tmp/install.sh
 bloom passwd
 ```
@@ -343,6 +350,7 @@ are counted on the router and go nowhere.
 - Ready-made lists are not shipped with Bloom: the router downloads them from the authors' repositories —
   [itdoginfo/allow-domains](https://github.com/itdoginfo/allow-domains),
   [Dushnilin/tachyon-lists](https://github.com/Dushnilin/tachyon-lists),
+  [ushan0v/forkop-lists](https://github.com/ushan0v/forkop-lists) (GPL-3.0),
   [DanielLavrushin/b4geoip](https://github.com/DanielLavrushin/b4geoip) (MIT),
   [hagezi/dns-blocklists](https://github.com/hagezi/dns-blocklists) (GPL-3.0).
 - [zapret](https://github.com/bol-van/zapret) (MIT) is not shipped either: the router downloads `nfqws` from the official

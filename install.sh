@@ -33,7 +33,8 @@ Bloom для роутеров (OpenWrt; Keenetic и другие с Entware) —
   --uninstall           удалить Bloom (настройки остаются; с --purge — удалить и их)
   -h, --help            эта справка
 
-Без доступа к github.com установщик сам пробует зеркала: ghfast.top, gh-proxy.com, gh-proxy.org, ghproxy.net.
+Если Bloom уже стоит и VPN включён, файлы качаются через него. Без доступа к github.com установщик сам пробует
+зеркала: ghfast.top, gh-proxy.com, gh-proxy.org, ghproxy.net.
 Журнал: /tmp/bloom-install.log
 EOF
 }
@@ -70,7 +71,7 @@ ARCH_OPT=""
 FORMAT=auto
 # Выпуск по умолчанию. Пока обычных выпусков нет — открытый тест (pre-release: releases/latest на него не указывает).
 # С первым обычным выпуском — снова latest.
-TAG=v0.1.0-beta.9
+TAG=v0.1.0-beta.10
 PROXY=""
 CUSTOM_MIRRORS=""
 LOCAL=""
@@ -578,6 +579,16 @@ magic_ok() {  # файл формат
 	esac
 }
 
+# Bloom уже стоит и VPN включён — качать через него (SOCKS ядра 127.0.0.1:12347, `bloom fetch -o`, с 0.1.0-beta.10):
+# у многих провайдеров прямые соединения с GitHub и его зеркалами рвутся, а uclient-fetch и wget через SOCKS не умеют.
+VPN_BIN=""
+VPN_FAILED=0
+if [ -z "$PROXY" ] && grep -qiE '^ *[0-9]+: 0100007F:303B 00000000:0000 0A' /proc/net/tcp 2>/dev/null; then
+	for b in /usr/bin/bloom /opt/sbin/bloom; do
+		[ -x "$b" ] && "$b" version 2>/dev/null | grep -q '^bloom ' && { VPN_BIN=$b; break; }
+	done
+fi
+
 if [ "$TAG" = latest ]; then REL="https://github.com/$REPO/releases/latest/download"
 else REL="https://github.com/$REPO/releases/download/$TAG"; fi
 DIRECT_FAILED=0
@@ -587,6 +598,7 @@ DIRECT_FAILED=0
 sources() {
 	list=""
 	add_src() { case " $list " in *" $1 "*) ;; *) list="$list $1" ;; esac; }
+	[ -n "$VPN_BIN" ] && [ "$VPN_FAILED" = 0 ] && add_src vpn  # тот же github.com, только через VPN
 	if [ "$1" = sums ]; then
 		[ "$DIRECT_FAILED" = 1 ] || add_src direct
 		for m in $CUSTOM_MIRRORS; do add_src "$m"; done
@@ -600,7 +612,14 @@ sources() {
 	echo "$list"
 }
 url_of() {  # источник файл
-	if [ "$1" = direct ]; then echo "$REL/$2"; else echo "${1%/}/$REL/$2"; fi
+	case "$1" in direct|vpn) echo "$REL/$2" ;; *) echo "${1%/}/$REL/$2" ;; esac
+}
+fetch_src() {  # источник url файл секунд
+	if [ "$1" = vpn ]; then
+		BLOOM_SOCKS=127.0.0.1:12347 "$VPN_BIN" fetch "$2" -o "$3" >> "$LOG" 2>&1
+	else
+		fetch "$2" "$3" "$4"
+	fi
 }
 
 # Скачать файл выпуска: перебор источников, проверка формата (и контрольной суммы, если задана $EXPECT).
@@ -613,13 +632,13 @@ download() {  # имя файл вид(sums|sig|apk|ipk|tar) секунд
 	for src in $(sources "$order"); do
 		url=$(url_of "$src" "$1")
 		log "загрузка: $url"
-		if fetch "$url" "$2.part" "$4" && [ -s "$2.part" ] && magic_ok "$2.part" "$kind"; then
+		if fetch_src "$src" "$url" "$2.part" "$4" && [ -s "$2.part" ] && magic_ok "$2.part" "$kind"; then
 			if [ -n "$EXPECT" ] && [ "$(sha256sum "$2.part" | cut -d' ' -f1)" != "$EXPECT" ]; then
 				log "контрольная сумма не совпала: $url"
 			else
 				mv "$2.part" "$2"
 				SRC=$src
-				[ "$src" = direct ] || echo "$src" > "$LAST_MIRROR"
+				case "$src" in direct|vpn) ;; *) echo "$src" > "$LAST_MIRROR" ;; esac
 				return 0
 			fi
 		else
@@ -627,10 +646,17 @@ download() {  # имя файл вид(sums|sig|apk|ipk|tar) секунд
 		fi
 		rm -f "$2.part"
 		[ "$src" = direct ] && DIRECT_FAILED=1
+		[ "$src" = vpn ] && VPN_FAILED=1
 	done
 	return 1
 }
-src_name() { if [ "$1" = direct ]; then echo github.com; else echo "$1" | sed 's,^[a-z]*://,,; s,/*$,,'; fi; }
+src_name() {
+	case "$1" in
+		direct) echo github.com ;;
+		vpn) echo "github.com через VPN Bloom" ;;
+		*) echo "$1" | sed 's,^[a-z]*://,,; s,/*$,,' ;;
+	esac
+}
 
 # Подпись SHA256SUMS (если в установщик вшит ключ).
 check_signature() {  # SHA256SUMS SHA256SUMS.sig
@@ -675,7 +701,7 @@ else
 		die "не удалось скачать SHA256SUMS ни с github.com, ни с зеркал. Варианты: --proxy, --mirror, или скачайте файлы
   на компьютере и поставьте через --local (см. README)$([ "$PLATFORM" = entware ] && [ "$DL" != curl ] && printf '%s' ".
   Для HTTPS на Entware нужен curl: opkg update && opkg install curl")"
-	[ "$SRC" = direct ] || say "github.com недоступен — контрольные суммы взяты с зеркала $(src_name "$SRC")"
+	case "$SRC" in direct|vpn) ;; *) say "github.com недоступен — контрольные суммы взяты с зеркала $(src_name "$SRC")" ;; esac
 	if [ -n "$SIGN_KEY" ]; then
 		download SHA256SUMS.sig "$WORK/SHA256SUMS.sig" sig 10 || die "не удалось скачать подпись SHA256SUMS.sig"
 		check_signature "$WORK/SHA256SUMS" "$WORK/SHA256SUMS.sig"
@@ -690,7 +716,11 @@ else
 	say "Загрузка ${NAME}…"
 	PKG="$WORK/$NAME"
 	download "$NAME" "$PKG" "$FMT" 20 ||
-		die "не удалось скачать $NAME (или файл приходил повреждённым). Варианты: --proxy, --mirror, --local"
+		die "не удалось скачать $NAME (или файл приходил повреждённым) — похоже, провайдер рвёт соединения с GitHub и
+  зеркалами. Поставьте с компьютера: скачайте $NAME и SHA256SUMS со страницы выпуска
+  https://github.com/$REPO/releases/$([ "$TAG" = latest ] && echo latest || echo "tag/$TAG"), положите на роутер в /tmp
+  (например, scp -O $NAME SHA256SUMS root@192.168.1.1:/tmp/) и запустите: sh /tmp/install.sh --local /tmp/$NAME
+  Ещё варианты: --proxy (свой прокси), --mirror (своё зеркало GitHub)"
 	EXPECT=""
 	say "Скачано с $(src_name "$SRC"), контрольная сумма совпала."
 fi

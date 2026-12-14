@@ -29,7 +29,7 @@
 </p>
 
 > [!NOTE]
-> **Открытый тест — v0.1.0-beta.9.** Всё проверено в эмуляторе роутера; на настоящих роутерах это первые
+> **Открытый тест — v0.1.0-beta.10.** Всё проверено в эмуляторе роутера; на настоящих роутерах это первые
 > установки. Перед установкой сохраните настройки роутера (LuCI → Система → Резервное копирование) и держите под
 > рукой команду `bloom-off` — она возвращает обычный интернет. Что получилось и что нет — пишите в
 > [Issues](https://github.com/Loretiks/bloom-router/issues), лучше с отчётом из «Диагностики».
@@ -93,15 +93,20 @@
   [HaGeZi](https://github.com/hagezi/dns-blocklists) (реклама и трекеры — от мягкого Light до строгого Pro++) или
   свой список по ссылке. Для каждого — через VPN, напрямую, блокировать или в секцию; свои правила важнее списков.
 - **Секции, как в Podkop:** свои сайты и списки — через свой сервер. Например, YouTube — через сервер в России,
-  остальное — через Нидерланды. Сервер секции — любой из любой подписки или автовыбор.
+  остальное — через Нидерланды. Сервер секции — любой из любой подписки, автовыбор среди всех серверов подписки или
+  только среди отмеченных (например, трёх серверов для YouTube), а ещё — туннель самого роутера (AmneziaWG, OpenVPN,
+  WireGuard-клиент прошивки).
 - **YouTube и Discord без VPN (zapret):** встроенный [zapret](https://github.com/bol-van/zapret) обходит замедление
   у провайдера — эти сайты идут напрямую и не тратят трафик VPN. Стратегию роутер подбирает сам кнопкой
   «Подобрать автоматически» — для YouTube, Discord и своих сайтов отдельно, самую быструю; работающий zapret при
   этом не выключается (проверка идёт в отдельной очереди). Засчитывается только страница, открывшаяся целиком:
   обрыв на 16 КБ — не помогла. Завис `nfqws` — Bloom перезапускает его сам.
 - **Голосовые Discord через VPN** — одним переключателем (или напрямую через zapret).
+- **Торренты напрямую** — одним переключателем: раздачи и закачки не идут через VPN. Bloom узнаёт их по началу
+  соединения; то, что торрент-клиент шифрует, можно пустить через локальный прокси в режиме «Всё напрямую».
 - **Сервер WireGuard:** телефон с приложением WireGuard подключается к дому откуда угодно и ходит в интернет по
   тем же правилам Bloom. Каждое устройство — QR-код. Нужен белый IP или DDNS. На Keenetic — сервер самой прошивки.
+  Клиенты сервера идут как остальные устройства, всегда через VPN или всегда напрямую — как выберете.
 - **Российские адреса — мимо VPN на полной скорости:** когда это возможно, такой трафик идёт обычной пересылкой
   роутера, с аппаратным ускорением, и не нагружает ядро VPN.
 - **Kill Switch:** если VPN не поднялся, устройства «через VPN» остаются без интернета — ничего не уйдёт мимо.
@@ -242,7 +247,7 @@ ssh root@192.168.1.1
 Скопируйте и выполните на роутере:
 
 ```sh
-wget -O /tmp/install.sh https://github.com/Loretiks/bloom-router/releases/download/v0.1.0-beta.9/install.sh && sh /tmp/install.sh
+wget -O /tmp/install.sh https://github.com/Loretiks/bloom-router/releases/download/v0.1.0-beta.10/install.sh && sh /tmp/install.sh
 ```
 
 Если github.com с роутера не открывается, возьмите установщик с jsDelivr — дальше он сам пойдёт через зеркала:
@@ -306,10 +311,14 @@ sh /tmp/install.sh --help
 недоступен, с зеркала (об этом будет сообщение). Своё зеркало: `--mirror https://…/` — к нему дописывается полный
 адрес файла на github.com.
 
+**Через VPN.** Если Bloom уже стоит и VPN включён (переустановка, обновление), установщик качает файлы с github.com
+через него, а обновление из панели скачивает их сама служба — так оно проходит, даже когда провайдер рвёт прямые
+соединения с GitHub и зеркалами.
+
 **Прокси.** `sh /tmp/install.sh --proxy http://192.168.1.10:3128` — например, прокси на компьютере в той же сети.
 Для `socks5h://` нужен `curl` (`apk add curl` или `opkg install curl`).
 
-**С компьютера.** Скачайте из [последнего выпуска](https://github.com/Loretiks/bloom-router/releases/tag/v0.1.0-beta.9)
+**С компьютера.** Скачайте из [последнего выпуска](https://github.com/Loretiks/bloom-router/releases/tag/v0.1.0-beta.10)
 `install.sh`, `SHA256SUMS` и пакет для вашего процессора и прошивки:
 
 | Прошивка | Файл |
@@ -407,7 +416,7 @@ sh /usr/share/bloom/uninstall.sh --purge    # удалить вместе с н�
 
 ```sh
 opkg update && opkg install curl
-curl -fsSLo /tmp/install.sh https://github.com/Loretiks/bloom-router/releases/download/v0.1.0-beta.9/install.sh
+curl -fsSLo /tmp/install.sh https://github.com/Loretiks/bloom-router/releases/download/v0.1.0-beta.10/install.sh
 sh /tmp/install.sh
 bloom passwd
 ```
@@ -442,7 +451,8 @@ Bloom — открываются), перенесите HTTPS-доступ к р
 
 **Все ядра для сети.** На многоядерных Keenetic пакеты от сетевых карт по умолчанию разбирает одно ядро процессора,
 и скорость через VPN упирается в него. «Подключение → Скорость → Все ядра для сети» включает RPS и RFS на всех ядрах;
-выключение или остановка Bloom возвращают значения прошивки. На OpenWrt это делает сама система (`packet_steering`).
+под переключателем можно оставить только некоторые ядра: на MT7621 (Keenetic Viva и др.) одно свободное ядро бывает
+быстрее всех сразу — сравните скорость. Выключение или остановка Bloom возвращают значения прошивки. На OpenWrt это делает сама система (`packet_steering`).
 
 **Сервер WireGuard на Keenetic** настраивается в самой прошивке: «Интернет → Другие подключения → WireGuard». В
 панели Bloom, «Сервер WireGuard», отметьте его — и его клиенты пойдут через Bloom по тем же правилам, что и
@@ -476,7 +486,7 @@ TUF-AX5400) Bloom ставится в Entware — как на Keenetic. Прош
 **Установка** — по SSH в роутер (логин и пароль — как в веб-интерфейсе ASUS):
 
 ```sh
-curl -fsSLo /tmp/install.sh https://github.com/Loretiks/bloom-router/releases/download/v0.1.0-beta.9/install.sh
+curl -fsSLo /tmp/install.sh https://github.com/Loretiks/bloom-router/releases/download/v0.1.0-beta.10/install.sh
 sh /tmp/install.sh
 bloom passwd
 ```
@@ -749,6 +759,7 @@ uci set system.ntp.enabled=1; uci commit system; /etc/init.d/sysntpd restart
 - **Готовые списки** с Bloom не поставляются: роутер скачивает их сам из репозиториев авторов —
   [itdoginfo/allow-domains](https://github.com/itdoginfo/allow-domains),
   [Dushnilin/tachyon-lists](https://github.com/Dushnilin/tachyon-lists),
+  [ushan0v/forkop-lists](https://github.com/ushan0v/forkop-lists) (GPL-3.0),
   [DanielLavrushin/b4geoip](https://github.com/DanielLavrushin/b4geoip) (MIT),
   [hagezi/dns-blocklists](https://github.com/hagezi/dns-blocklists) (GPL-3.0).
 - **zapret** — [bol-van/zapret](https://github.com/bol-van/zapret) (MIT): с Bloom не поставляется, роутер скачивает
