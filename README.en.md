@@ -26,8 +26,8 @@
 </p>
 
 > [!NOTE]
-> **v0.1.0 — the first stable release.** After ten public tests Bloom runs for testers on OpenWrt (Xiaomi AX3000T,
-> Cudy TR3000, netis NX32U and others) and on Keenetic (Viva, Skipper DSL). Back up the router settings first and keep
+> **v0.1.1 — stable release.** Bloom runs for testers on OpenWrt (Xiaomi AX3000T, Cudy TR3000, netis NX32U and
+> others), on Keenetic (Viva, Skipper DSL) and Netcraze (Hopper 4G+). Back up the router settings first and keep
 > `bloom-off` in mind — it restores plain internet. Please report results in
 > [Issues](https://github.com/Loretiks/bloom-router/issues), ideally with the report from Diagnostics.
 
@@ -40,6 +40,7 @@
 - **Auto-select:** traffic stays on the fastest live server of the subscription and moves to a backup when a server
   goes down. By default it goes by stability: servers are checked every minute, one that often misses checks isn't
   chosen, and of the rest the lowest average ping wins ("Connection → Server auto-select"; or by ping, as in the app).
+  "Favorites first" picks among the starred servers and keeps the others in reserve.
 - **Reserve server:** when the main server stops answering and reconnecting doesn't help, Bloom moves to a reserve one
   (another server, another subscription or auto-select) — at once if the ISP turned on "whitelists", and also when the
   ISP cuts connections to the server after 16 KB (small requests pass, pages don't finish loading; Bloom downloads
@@ -55,10 +56,16 @@
   VPN, everything else direct. Phones with a private (random) MAC: "Recognize by name" moves the rules to the new
   address. Optionally the device gets the ISP's DNS over DHCP instead of the router's.
 - **New devices in Telegram:** who joined, with which address and how it will go (through the VPN or not).
-- **Sites without VPN:** ready profiles ("Russia direct", "Russia direct, no ads", "Only blocked sites through VPN",
+- **Routing:** ready profiles ("Russia direct", "Russia direct, no ads", "Only blocked sites through VPN",
   "Only lists and your rules through VPN") and your VPN provider's own profile if it sends one, plus your own rules:
   direct, through VPN, block. While the VPN is on, edits are applied with one button and the VPN reconnects once.
   Rules can be ports too: `port:7780-7795`, `tcp:443`, `udp:3478` (games whose servers have no names — direct).
+  A rule can carry a comment (`kinozal.tv // torrents`), and rules can be grouped: a line `# Work` is the group of the
+  rules under it.
+- **A clear order:** the first match wins — your own rules → Zapret → sections (top to bottom, reorder them with the
+  arrow) → ready lists → the profile.
+- **Connections:** who goes where right now, through which server and by which rule; tap a connection to see the list
+  and the entry that caught it.
 - **Don't detect the site:** domains whose connections go to the address as is, without detecting the site from the
   traffic — for programs that break otherwise (Valorant voice, Vivox).
 - **"Through VPN" suggestions:** Bloom notices sites that don't answer directly (the ISP chokes them) and offers to
@@ -182,6 +189,10 @@ against `SHA256SUMS`, which comes from github.com when it is reachable. The new 
 `kmod-nft-tproxy` / `kmod-nft-socket` if missing, installs the package with `apk` / `opkg` and starts the service.
 If anything fails, the router is left with plain internet. The log is in `/tmp/bloom-install.log`.
 
+**From your own script or package manager:** run the installer with `-y` — it asks nothing, and the same command
+updates; exit code 0 means installed. The core is xray-rust, so `sing-box` and `xray` packages aren't needed. Stop
+Podkop, Passwall, OpenClash and other programs that intercept traffic first: with `-y` the installer only warns.
+
 Flags (`sh /tmp/install.sh --help`): `-y`, `--dry-run`, `--version v1.0.0`, `--format apk|ipk|tar`, `--arch`,
 `--proxy http://…|socks5h://…` (socks needs `curl`), `--mirror https://…/`, `--local <file>`, `--uninstall [--purge]`.
 
@@ -219,7 +230,7 @@ images (Attended Sysupgrade, `owut`), leave `bloom` out of the package list: it 
 
 On stock Keenetic / Netcraze firmware Bloom installs into Entware (the package system on a USB drive); the panel and
 everything else work as on OpenWrt. **Beta:** runs for testers on Keenetic Viva (NC-1913) and Skipper DSL (KN-2112)
-with KeeneticOS 5.0x — the MIPS build under Entware; ARM64 was tested in an emulator. Other models — please tell us
+with KeeneticOS 5.0x and on Netcraze Hopper 4G+ (NC-2312), under Entware; ARM64 was tested in an emulator. Other models — please tell us
 how it went.
 
 You need Entware on a USB drive (Keenetic's official guide), the **"Open packages support"** and **"Netfilter subsystem
